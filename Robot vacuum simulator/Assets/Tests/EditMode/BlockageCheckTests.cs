@@ -1,3 +1,4 @@
+using System.Collections.Generic;
 using NUnit.Framework;
 using RobotVacuum.AlgorithmApi;
 using RobotVacuum.Sim.Control;
@@ -333,8 +334,37 @@ namespace RobotVacuum.Tests
             int blocked = 0;
             foreach (var (r, c) in check.Watched) if (view.IsBlocked(r, c)) blocked++;
 
-            Assert.AreEqual(blocked - 1, check.ForgetWatched(writer));
+            // Every watched cell but the permanent one is forgotten, and also the blocker's cells beside them that the
+            // robot's centre never reached (against the door frame), so the count is at least that.
+            Assert.GreaterOrEqual(check.ForgetWatched(writer), blocked - 1);
             Assert.IsTrue(view.IsBlocked(row, col), "the permanent cell stays blocked");
+            foreach (var (r, c) in check.Watched)
+                if (r != row || c != col) Assert.IsFalse(view.IsBlocked(r, c), $"watched cell ({r}, {c}) forgotten");
+        }
+
+        [Test]
+        public void ForgetWatched_ClearsTheBlockersEdge_ButNotTheWalls()
+        {
+            // Walls from the start, never seen free: never forgotten, even right beside the watched cells.
+            CatInDoorwayCheckedAt60();
+            var wallCells = new List<(int row, int col)>();
+            foreach (var at in new[] { new Vector2(0.01f, -0.6f), new Vector2(0.01f, 0.6f), new Vector2(0.01f, -0.38f), new Vector2(0.01f, 0.38f) })
+            {
+                Assert.IsTrue(view.TryWorldToCell(at, out var cell));
+                Assert.IsTrue(view.IsBlocked(cell.row, cell.col), $"wall at {at}");
+                wallCells.Add((cell.row, cell.col));
+            }
+
+            Assert.Greater(check.ForgetWatched(writer), 0);
+
+            foreach (var (r, c) in wallCells) Assert.IsTrue(view.IsBlocked(r, c), $"wall cell ({r}, {c}) stays");
+            // The whole doorway is open again: no blocked cell left between the wall ends.
+            for (float y = -0.275f; y <= 0.28f; y += 0.05f)      // cell centres: the wall ends are at ±0.30
+                for (float x = -0.125f; x <= 0.13f; x += 0.05f)
+                {
+                    Assert.IsTrue(view.TryWorldToCell(new Vector2(x, y), out var cell));
+                    Assert.IsFalse(view.IsBlocked(cell.row, cell.col), $"doorway cell at ({x:F2}, {y:F2}) forgotten");
+                }
         }
 
         [Test]

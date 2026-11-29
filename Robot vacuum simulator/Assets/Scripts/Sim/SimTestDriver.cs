@@ -63,18 +63,10 @@ namespace RobotVacuum.Sim
                     return;
                 }
 
-                // A level from the app runs with the configuration chosen there: algorithm, display and SLAM settings,
-                // seed, grid and vacuum. Unexposed sensing and logging options still come from this component's Inspector.
+                // A level from the app runs with the configuration chosen there, every setting included (Advanced and
+                // the Vacuum panel's cleaning values are on the Configuration screen now). This component's Inspector
+                // settings are used only when the scene is played on its own.
                 var fromApp = SimConfig.ToRunSettings();
-                fromApp.targetMaxClean = settings.targetMaxClean;
-                fromApp.noiseScale = settings.noiseScale;
-                fromApp.lidarEnabled = settings.lidarEnabled;
-                fromApp.lidarRangeMeters = settings.lidarRangeMeters;
-                fromApp.lidarHalfAngleDegrees = settings.lidarHalfAngleDegrees;
-                fromApp.lidarRayCount = settings.lidarRayCount;
-                fromApp.floorSensorEnabled = settings.floorSensorEnabled;
-                fromApp.logAlgorithmDecisions = settings.logAlgorithmDecisions;
-                fromApp.vacuumPower = settings.vacuumPower;
                 // A seed chosen for this run: Run Again's (exactly the seed just used), or the one picked beside the
                 // Analysis screen's "Run again".
                 int? chosenSeed = SimLauncher.TakePendingSeed();

@@ -547,7 +547,7 @@ namespace RobotVacuum.Sim
                 result.blockageMessage = brain.BlockageReason ?? "";
 
                 var drift = brain.Drift;
-                if (Settings.slam && drift != null)
+                if (drift != null)
                 {
                     result.driftMaxMeters = drift.MaxMeters;
                     result.driftP99Meters = drift.PositionPercentile(0.99f);

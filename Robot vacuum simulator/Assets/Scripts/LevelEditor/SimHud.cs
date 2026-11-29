@@ -196,6 +196,11 @@ namespace RobotVacuum.LevelEditor
             var cleaned = Ui.RunStat(bar, "Cleaned");
             var surface = Ui.RunStat(bar, "Surface");
             var blocked = Ui.RunStat(bar, "Blocked");
+            var drift = Ui.RunStat(bar, "Drift");
+            Ui.Tooltip(drift.parent,
+                "How far the robot's own idea of where it is lies from where it really is, and its heading error. " +
+                "The robot works this out only from its sensors: in Normal they are exact, so it stays near 0; " +
+                "with SLAM it is the localization error. The largest so far is shown in brackets.");
             seedLabel = Ui.RunStat(bar, "Seed");
 
             bar.schedule.Execute(() =>
@@ -217,8 +222,21 @@ namespace RobotVacuum.LevelEditor
                 bool hasGrid = world?.Cleaning != null && world.Cleaning.Grid != null;
                 blocked.text = hasGrid ? Ui.FormatArea(world.Cleaning.Grid.NonCleanableAreaSquareMeters) : "—";
                 cleaned.text = hasGrid ? $"{world.Coverage:0.0}%" : "—";
+                drift.text = FormatDrift(world?.Brain);
             }).Every(250);
         }
+
+        /// <summary>The live drift read-out: position · heading now, and the largest position error so far.</summary>
+        static string FormatDrift(MovementBrain brain)
+        {
+            if (brain == null || brain.Drift == null || brain.Drift.Count == 0) return "—";
+            return $"{FormatDriftLength(brain.DriftMeters)} · {brain.DriftHeadingDegrees:0.0}° " +
+                   $"({FormatDriftLength(brain.Drift.MaxMeters)})";
+        }
+
+        static string FormatDriftLength(float metres) => SimConfig.UseFeet
+            ? $"{metres * Ui.FeetPerMetre * 12f:0.0} in"
+            : $"{metres * 100f:0.0} cm";
 
         // ---------------------------------------------------------------- run lifecycle
 

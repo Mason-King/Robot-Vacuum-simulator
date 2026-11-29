@@ -37,6 +37,9 @@ namespace RobotVacuum.Sim.Control
         readonly List<int[]> angleCols = new List<int[]>();
         readonly List<float> angleValues = new List<float>();
 
+        /// <summary>A match is accepted only at this score or better: the run's loop closure minimum score (default <see cref="G.MinScore"/>).</summary>
+        public float MinScore { get; set; } = G.MinScore;
+
         /// <summary>The last search: its best score and how many candidate poses were scored (vs the full window).</summary>
         public float LastScore { get; private set; }
         public int LastScored { get; private set; }
@@ -97,12 +100,12 @@ namespace RobotVacuum.Sim.Control
         /// <summary>
         /// Searches for <paramref name="points"/> (robot-relative) in <paramref name="grid"/> around
         /// <paramref name="guess"/> (in the grid's frame). Returns true with the refined pose if a match scores at least
-        /// <see cref="G.MinScore"/>.
+        /// <see cref="MinScore"/>.
         /// </summary>
         public bool Match(ProbabilityGrid grid, List<Vector2> points, RobotPose guess, out RobotPose found)
         {
             found = guess;
-            if (!Search(grid, points, guess, G.SearchWindowMeters, G.SearchWindowDegrees, G.MinScore, exhaustive: false, out RobotPose best))
+            if (!Search(grid, points, guess, G.SearchWindowMeters, G.SearchWindowDegrees, MinScore, exhaustive: false, out RobotPose best))
                 return false;
 
             found = refiner.Match(grid, points, best, G.RefineOccupiedWeight, G.RefineTranslationWeight, G.RefineRotationWeight);

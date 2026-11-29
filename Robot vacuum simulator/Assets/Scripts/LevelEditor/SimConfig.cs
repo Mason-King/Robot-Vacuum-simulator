@@ -157,24 +157,23 @@ namespace RobotVacuum.LevelEditor
         /// seed policy, grid and vacuum. <paramref name="algorithmId"/> overrides the algorithm: any entry in
         /// <see cref="AlgorithmCatalog"/>, plugins included. A batch starts each trial this way.
         /// </summary>
-        public static RunSettings ToRunSettings(string algorithmId = null, int? fixedSeed = null) => new RunSettings
+        public static RunSettings ToRunSettings(string algorithmId = null, int? fixedSeed = null)
         {
-            randomSeed = !fixedSeed.HasValue && RandomSeed,
-            seed = fixedSeed ?? Seed,
-            cellSizeMeters = CellSize,
-            algorithmId = !string.IsNullOrEmpty(algorithmId) ? algorithmId : RunSettings.algorithmId,
-            heatmapMode = RunSettings.heatmapMode,
-            slam = RunSettings.slam,
-            showBeliefOverlay = RunSettings.showBeliefOverlay,
-            slamLoopClosure = RunSettings.slamLoopClosure,
-            slamCorrectionQuality = RunSettings.slamCorrectionQuality,
-            driveSpeed = Vacuum.driveSpeed,
-            reverseSpeed = Vacuum.reverseSpeed,
-            turnSpeed = Vacuum.turnSpeed,
-            batteryCapacity = Vacuum.batteryCapacity,
-            shape = Vacuum.shape,
-            maxSimulatedSeconds = RunLimitEnabled ? RunLimitSeconds : 0f, // 0: no limit of its own (the 24 h cap still applies)
-        };
+            // Every run setting as configured (Advanced and the Vacuum panel's cleaning values included), then what
+            // lives elsewhere in the configuration.
+            var settings = RunSettings.Copy();
+            settings.randomSeed = !fixedSeed.HasValue && RandomSeed;
+            settings.seed = fixedSeed ?? Seed;
+            settings.cellSizeMeters = CellSize;
+            settings.algorithmId = !string.IsNullOrEmpty(algorithmId) ? algorithmId : RunSettings.algorithmId;
+            settings.driveSpeed = Vacuum.driveSpeed;
+            settings.reverseSpeed = Vacuum.reverseSpeed;
+            settings.turnSpeed = Vacuum.turnSpeed;
+            settings.batteryCapacity = Vacuum.batteryCapacity;
+            settings.shape = Vacuum.shape;
+            settings.maxSimulatedSeconds = RunLimitEnabled ? RunLimitSeconds : 0f; // 0: no limit of its own (the 24 h cap still applies)
+            return settings;
+        }
 
         /// <summary>The adjusted cleaning effort for a covering, or null when it uses the palette's value.</summary>
         public static float? CleaningEffortFor(string floor)
@@ -284,6 +283,11 @@ namespace RobotVacuum.LevelEditor
             settings.floorSensorEnabled = started.floorSensorEnabled;
             settings.showBeliefOverlay = started.showBeliefOverlay;
             settings.logAlgorithmDecisions = started.logAlgorithmDecisions;
+
+            // Every Advanced number and the Vacuum panel's cleaning values (a run from before a setting existed reads
+            // its default, which is what it ran with).
+            foreach (var number in AdvancedSettings.Numbers) number.Set(settings, number.Clamp(number.Get(started)));
+            foreach (var number in AdvancedSettings.VacuumNumbers) number.Set(settings, number.Clamp(number.Get(started)));
 
             if (started.driveSpeed > 0f) data.vacuum.driveSpeed = started.driveSpeed;
             if (started.reverseSpeed > 0f) data.vacuum.reverseSpeed = started.reverseSpeed;

@@ -685,15 +685,15 @@ namespace RobotVacuum.Tests
         }
 
         [Test]
-        public void MoveDoorwayLive_RefusesWallWithAnotherDoorway()
+        public void MoveDoorwayLive_OntoAWallWithAnotherDoorwayClearOfIt_IsAllowed()
         {
+            // Several doorways may share a wall (only an overlap is refused: MoveDoorwayLive_OntoAnotherDoorway_IsIgnored).
             Assert.IsTrue(session.PlaceDoorway(new Vector2(0f, -1.5f)));
             Assert.IsTrue(session.PlaceDoorway(new Vector2(-2f, 0f)));
-            Vector2 originalCenter = session.Level.Doorways[1].center;
 
             session.MoveDoorwayLive(1, new Vector2(1.5f, -1.5f));
 
-            Assert.AreEqual(originalCenter, session.Level.Doorways[1].center);
+            TestLevels.AssertNear(new Vector2(1.5f, -1.5f), session.Level.Doorways[1].center, 0.05f);
             Assert.AreEqual(2, session.Level.Doorways.Count);
         }
 

@@ -128,7 +128,7 @@ namespace RobotVacuum.Sim.Control
         /// <summary>... the nearest few finished submaps ...</summary>
         public const int MaxSubmapsPerSearch = 3;
 
-        /// <summary>... whose scans were taken (on average) within this distance of the robot.</summary>
+        /// <summary>... whose scans were taken (on average) within this distance of the robot. The run setting's default (Configuration > Advanced > SLAM).</summary>
         public const float MaxSearchDistanceMeters = 2.5f;
 
         /// <summary>
@@ -141,7 +141,7 @@ namespace RobotVacuum.Sim.Control
         /// <summary>Depth of the branch-and-bound search: the coarsest level looks at 2^(depth − 1) cells at a time.</summary>
         public const int BranchAndBoundDepth = 5;
 
-        /// <summary>A match is accepted only if the points' mean occupancy probability there is at least this (Cartographer min_score).</summary>
+        /// <summary>A match is accepted only if the points' mean occupancy probability there is at least this (Cartographer min_score). The run setting's default (Configuration > Advanced > SLAM).</summary>
         public const float MinScore = 0.55f;
 
         /// <summary>The accepted match is refined by least squares with these weights (Cartographer's constraint builder: 20, 10, 1).</summary>

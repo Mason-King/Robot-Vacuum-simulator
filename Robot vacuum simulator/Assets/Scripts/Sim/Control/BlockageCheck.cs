@@ -50,6 +50,9 @@ namespace RobotVacuum.Sim.Control
         // The blocker's footprint while holding, with each cell's blocked state when it was last checked.
         readonly List<(int row, int col)> watched = new List<(int row, int col)>();
         readonly List<bool> watchedBlocked = new List<bool>();
+        float watchedSince = float.NegativeInfinity; // what "recently blocked" meant when the watched cells were chosen
+        float lastSampleTime = float.NegativeInfinity;
+        readonly HashSet<long> forgetSeen = new HashSet<long>();
 
         // Reused between checks (no garbage per check).
         bool[] seen = System.Array.Empty<bool>();
@@ -99,6 +102,8 @@ namespace RobotVacuum.Sim.Control
             recRow0 = recCol0 = recRows = recCols = 0;
             lookAt.Clear();
             lastFailedTime = float.NegativeInfinity;
+            lastSampleTime = float.NegativeInfinity;
+            watchedSince = float.NegativeInfinity;
             focus = null;
             watched.Clear();
             watchedBlocked.Clear();
@@ -128,6 +133,7 @@ namespace RobotVacuum.Sim.Control
         public void Sample(MapAnalysis analysis, float now)
         {
             if (analysis == null || analysis.IsEmpty) return;
+            lastSampleTime = now;
             int row0 = analysis.MinRow, col0 = analysis.MinCol, rows = analysis.Rows, cols = analysis.Cols;
             Grow(row0, col0, rows, cols);
 
@@ -294,7 +300,7 @@ namespace RobotVacuum.Sim.Control
                  cutOff > 0 && unmappedEdge >= ControllerConstants.BoxedInUnmappedEdgeCells))
             {
                 LastLine = $"cut-off floor {cutOff}, unmapped edge past it {unmappedEdge}, recently blocked in the way {gateCells.Count}.";
-                Watch(gateCells);
+                Watch(gateCells, since);
                 Hold(lookAt, ControllerConstants.BoxedInCutOffCells, analysis, floorOnly: true); // the cut-off floor itself
                 return true;
             }
@@ -366,7 +372,7 @@ namespace RobotVacuum.Sim.Control
             cutOff = inWay;
             lookAt.Clear();
             lookAt.AddRange(inWayCells);
-            Watch(recentMovedCells);
+            Watch(recentMovedCells, since);
             Hold(inWayCells, ControllerConstants.BoxedInDirtyInWayCells, analysis, floorOnly: false); // the body doesn't fit there now
             return true;
         }
@@ -482,7 +488,7 @@ namespace RobotVacuum.Sim.Control
                     queue.Clear();
                 }
             }
-            Watch(gateCells);
+            Watch(gateCells, RecentSince(lastSampleTime, -1f));
             return found;
         }
 
@@ -531,8 +537,9 @@ namespace RobotVacuum.Sim.Control
 
         // ---- Watching the blocker while holding --------------------------------------------------------------------
 
-        void Watch(List<(int row, int col)> cells)
+        void Watch(List<(int row, int col)> cells, float since)
         {
+            watchedSince = since;
             watched.Clear();
             watchedBlocked.Clear();
             foreach (var cell in cells)
@@ -564,23 +571,42 @@ namespace RobotVacuum.Sim.Control
 
         /// <summary>
         /// The hold has seen no change for a while: stop trusting the map there. Every watched cell still blocked on the
-        /// map is written back to passable (its floor's ease), except preloaded walls. If the blocker is really there,
-        /// the lidar blocks those cells again within a scan or two (or the drive bumps it), and the hold goes on; if it
-        /// has gone where the sensors could not see it clear (round a corner, or from a lookout that does not see it),
-        /// the way opens and the robot drives to find out. Flickering cells are never watched, so never forgotten.
-        /// Returns how many cells were forgotten. claude/Boxed_In_Improvements_Design.md, section 10.
+        /// map is written back to passable (its floor's ease), except preloaded walls. So are the blocked cells near them
+        /// (within the body's clearance) that were free recently and don't flicker: the blocker's edge against a wall or
+        /// a door frame, where the robot's centre never was, so it was never a watched cell, but which still narrows the
+        /// way enough to keep the body out. If the blocker is really there, the lidar blocks those cells again within a
+        /// scan or two (or the drive bumps it), and the hold goes on; if it has gone where the sensors could not see it
+        /// clear (round a corner, or from a lookout that does not see it), the way opens and the robot drives to find
+        /// out. Returns how many cells were forgotten. claude/Boxed_In_Improvements_Design.md, section 10.
         /// </summary>
         public int ForgetWatched(InternalModelWriter writer)
         {
             int forgotten = 0;
+            forgetSeen.Clear();
+            float cell = view.CellSizeMeters;
+            int near = cell > 0f ? Mathf.CeilToInt(map.BodyClearanceMeters / cell) + 1 : 0;
+            int nearSq = near * near;
+
             for (int i = 0; i < watched.Count; i++)
             {
                 var (row, col) = watched[i];
-                if (!view.IsBlocked(row, col) || writer.IsPermanent(row, col)) continue;
-                writer.SetTraversability(row, col, Mathf.Max(NormalPreload.MinFloorEase, writer.EaseAt(row, col)));
-                forgotten++;
+                if (Forget(writer, row, col, recentOnly: false)) forgotten++;
+                for (int dr = -near; dr <= near; dr++)
+                    for (int dc = -near; dc <= near; dc++)
+                        if ((dr != 0 || dc != 0) && dr * dr + dc * dc <= nearSq && Forget(writer, row + dr, col + dc, recentOnly: true))
+                            forgotten++;
             }
+            forgetSeen.Clear();
             return forgotten;
+        }
+
+        bool Forget(InternalModelWriter writer, int row, int col, bool recentOnly)
+        {
+            if (!forgetSeen.Add(CellIndex.Pack(row, col))) return false;
+            if (!view.IsBlocked(row, col) || writer.IsPermanent(row, col)) return false;
+            if (recentOnly && (view.Flickers(row, col) || !FreeSince(row, col, watchedSince))) return false;
+            writer.SetTraversability(row, col, Mathf.Max(NormalPreload.MinFloorEase, writer.EaseAt(row, col)));
+            return true;
         }
 
         void ClearSeen(int count)

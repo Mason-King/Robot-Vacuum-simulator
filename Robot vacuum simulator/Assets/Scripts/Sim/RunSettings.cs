@@ -70,6 +70,44 @@ namespace RobotVacuum.Sim
         [Tooltip("The vacuum resistance (floor) sensor on/off: it reads how hard the floor under the robot is to clean. Off in a SLAM run = the robot assumes every floor cleans normally.")]
         public bool floorSensorEnabled = true;
 
+        [Tooltip("Lidar scans per simulated second, held to 1–50 Hz (at most one per physics step). Recommended 5–20 Hz; SLAM was tuned at 10 Hz.")]
+        public float lidarScanRateHz = Control.ControllerConstants.LidarScanRateHz;
+
+        [Header("Sensor noise (SLAM only; each × the noise scale)")]
+        [Tooltip("Lidar range error that doesn't depend on distance: standard deviation, metres, at noise scale 1.")]
+        public float lidarRangeErrorMeters = Sensors.SensorNoiseProfile.LidarRangeSigmaMeters;
+
+        [Tooltip("Lidar range error proportional to distance: standard deviation as a fraction of the range (0.01 = 1%), at noise scale 1.")]
+        public float lidarRangeErrorFraction = Sensors.SensorNoiseProfile.LidarRangeSigmaFraction;
+
+        [Tooltip("Lidar beam direction error: standard deviation, degrees, at noise scale 1.")]
+        public float lidarBearingErrorDegrees = Sensors.SensorNoiseProfile.LidarBearingSigmaDegrees;
+
+        [Tooltip("Chance a lidar ray misses a hit at 1 m or closer (0.01 = 1%), at noise scale 1.")]
+        public float lidarMissChanceAtOneMeter = Sensors.SensorNoiseProfile.LidarMissChanceAtOneMeter;
+
+        [Tooltip("Extra lidar miss chance per metre beyond 1 m, at noise scale 1.")]
+        public float lidarMissChancePerMeter = Sensors.SensorNoiseProfile.LidarMissChancePerMeter;
+
+        [Tooltip("Odometry distance error: standard deviation as a fraction of the distance, over 1 m, at noise scale 1.")]
+        public float odometryDistanceErrorFraction = Sensors.SensorNoiseProfile.OdometryDistanceSigmaFraction;
+
+        [Tooltip("Odometry heading error: standard deviation as a fraction of the angle, over one full turn, at noise scale 1.")]
+        public float odometryHeadingErrorFraction = Sensors.SensorNoiseProfile.OdometryHeadingSigmaFraction;
+
+        [Header("Navigation")]
+        [Tooltip("Head home when the charge is down to this many times the trip home's cost (plus a fixed extra). 1–3.")]
+        public float homeReserveFactor = Control.ControllerConstants.HomeReserveFactor;
+
+        [Tooltip("A waypoint counts as blocked after this long without progress, sim seconds. 0.5–30.")]
+        public float blockedTimeoutSeconds = Control.ControllerConstants.BlockedTimeoutSeconds;
+
+        [Tooltip("One blockage episode holds the robot still for at most this long in all before giving up, sim seconds. 0–1800.")]
+        public float blockageMaxHoldSeconds = Control.ControllerConstants.BoxedInMaxHoldSeconds;
+
+        [Tooltip("Planned paths keep the body this far beyond its own size from anything believed impassable, metres. 0–0.15.")]
+        public float clearanceMarginMeters = Control.ControllerConstants.ClearanceMarginMeters;
+
         [Header("Debug")]
         [Tooltip("Draws what the robot believes (its Internal Model, believed position and current waypoint) over the floor. Graphics runs only. Can also be switched during a run on the 'Belief Overlay (debug)' object.")]
         public bool showBeliefOverlay;
@@ -84,6 +122,12 @@ namespace RobotVacuum.Sim
         [Tooltip("SLAM only: loop closure. When the robot comes back somewhere it has been, it recognises the place and corrects the drift built up since, across its whole path and map. On by default; switch off to see pose correction alone.")]
         public bool slamLoopClosure = true;
 
+        [Tooltip("SLAM only: loop closure searches finished submaps whose scans were taken within this distance, metres. 0.5–10.")]
+        public float loopClosureSearchMeters = Control.GlobalSlamConstants.MaxSearchDistanceMeters;
+
+        [Tooltip("SLAM only: a loop closure match is accepted only at this score or better. 0.3–0.95.")]
+        public float loopClosureMinScore = Control.GlobalSlamConstants.MinScore;
+
         [Tooltip("Grid cell edge length in metres, shared by both models. 0 = default (SimDefaults.CellSizeMeters, 2 inches).")]
         public float cellSizeMeters;
 
@@ -95,6 +139,23 @@ namespace RobotVacuum.Sim
 
         /// <summary>The highest noise scale allowed.</summary>
         public const float MaxNoiseScale = 10f;
+
+        /// <summary>
+        /// SLAM needs a lidar it can build a map with: with SLAM on, the view half-angle and the range never go below
+        /// these (a half-angle of 0 is no lidar at all; 0.2 m sees about 3 cm past the body). Eric, 2026-11-28.
+        /// </summary>
+        public const float SlamMinLidarHalfAngleDegrees = 15f;
+        public const float SlamMinLidarRangeMeters = 1f;
+
+        /// <summary>The longest lidar range allowed, metres (the batch jobs' limit too).</summary>
+        public const float MaxLidarRangeMeters = 50f;
+
+        /// <summary>The highest target cleanliness and vacuum power a run takes (the batch jobs' limits).</summary>
+        public const float MaxTargetMaxClean = 1000f;
+        public const float MaxVacuumPower = 100f;
+
+        /// <summary>A copy of every value as it is (no defaults filled in).</summary>
+        public RunSettings Copy() => (RunSettings)MemberwiseClone();
 
         /// <summary>True for a number the caller actually set.</summary>
         public static bool IsSet(float value) => value > 0f;
@@ -120,8 +181,10 @@ namespace RobotVacuum.Sim
             resolved.algorithmId = Control.AlgorithmCatalog.OrDefault(resolved.algorithmId);
 
             if (!IsSet(resolved.targetMaxClean)) resolved.targetMaxClean = HeatmapDefaults.TargetMaxClean;
+            resolved.targetMaxClean = Mathf.Min(resolved.targetMaxClean, MaxTargetMaxClean);
             if (!IsSet(resolved.cellSizeMeters)) resolved.cellSizeMeters = SimDefaults.CellSizeMeters;
             if (!IsSet(resolved.vacuumPower)) resolved.vacuumPower = HeatmapDefaults.BaseVacuumPower;
+            resolved.vacuumPower = Mathf.Min(resolved.vacuumPower, MaxVacuumPower);
             // The run's own limit: unset means none (only the program's 24 h safety cap, which the session applies itself).
             resolved.maxSimulatedSeconds = IsSet(resolved.maxSimulatedSeconds)
                 ? Mathf.Min(resolved.maxSimulatedSeconds, SimDefaults.MaxSimulatedSeconds)
@@ -132,9 +195,20 @@ namespace RobotVacuum.Sim
             if (resolved.slam)
                 resolved.noiseScale = float.IsNaN(resolved.noiseScale) ? 1f : Mathf.Clamp(resolved.noiseScale, 0f, MaxNoiseScale);
             if (!IsSet(resolved.lidarRangeMeters)) resolved.lidarRangeMeters = Sensors.LidarSensor.DefaultRangeMeters;
-            resolved.lidarRangeMeters = Mathf.Max(Sensors.LidarSensor.MinRangeMeters, resolved.lidarRangeMeters);
+            resolved.lidarRangeMeters = Mathf.Clamp(resolved.lidarRangeMeters, Sensors.LidarSensor.MinRangeMeters, MaxLidarRangeMeters);
             resolved.lidarHalfAngleDegrees = Sensors.LidarRayLayout.ClampHalfAngle(resolved.lidarHalfAngleDegrees);
             resolved.lidarRayCount = Sensors.LidarRayLayout.ClampCount(resolved.lidarRayCount);
+
+            // SLAM builds its map from the lidar: it is always on in a SLAM run, and sees at least so wide and so far.
+            if (resolved.slam)
+            {
+                resolved.lidarEnabled = true;
+                resolved.lidarHalfAngleDegrees = Mathf.Max(resolved.lidarHalfAngleDegrees, SlamMinLidarHalfAngleDegrees);
+                resolved.lidarRangeMeters = Mathf.Max(resolved.lidarRangeMeters, SlamMinLidarRangeMeters);
+            }
+
+            // The Advanced numbers added later: each held to its range (not a number = its default).
+            AdvancedSettings.ClampNew(resolved);
 
             return resolved;
         }

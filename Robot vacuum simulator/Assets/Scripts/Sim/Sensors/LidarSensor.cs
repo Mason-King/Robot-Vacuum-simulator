@@ -7,10 +7,11 @@ namespace RobotVacuum.Sim.Sensors
     /// (walls, furniture, the cat). It does not see floor type, and as a horizontal scanner it cannot see
     /// drops (that is the cliff sensor's job).
     ///
-    /// Scans at a fixed rate (<see cref="ScanRateHz"/>), not every physics step: a full 360-ray scan is the
+    /// Scans at a fixed rate (the run's scan rate, <see cref="DefaultScanRateHz"/> by default), not every physics step: a full 360-ray scan is the
     /// controller's main CPU cost once the readings are turned into beliefs.
     ///
-    /// Noise (SLAM on only), sizes in <see cref="SensorNoiseProfile"/>, all × the noise scale:
+    /// Noise (SLAM on only), sizes from the run's <see cref="SensorNoise"/> (defaults in <see cref="SensorNoiseProfile"/>),
+    /// all × the noise scale:
     ///   * the physical beam wanders off its nominal direction (bearing jitter), but the reading keeps the
     ///     NOMINAL bearing: the robot believes it pointed where it meant to, which is what makes the sideways
     ///     error grow with distance;
@@ -19,8 +20,19 @@ namespace RobotVacuum.Sim.Sensors
     /// </summary>
     public sealed class LidarSensor : IRobotSensor
     {
-        /// <summary>Scans per simulated second. Starting value, to be tuned by testing (CPU vs map freshness). Set in ControllerConstants.</summary>
-        public const float ScanRateHz = Control.ControllerConstants.LidarScanRateHz;
+        /// <summary>The default scans per simulated second (the run's Lidar scan rate setting). Set in ControllerConstants.</summary>
+        public const float DefaultScanRateHz = Control.ControllerConstants.LidarScanRateHz;
+
+        /// <summary>The scan rate the run setting is held to, Hz: at most one scan per physics step (50 Hz).</summary>
+        public const float MinScanRateHz = 1f;
+        public const float MaxScanRateHz = 50f;
+
+        /// <summary>The range the scan rate is recommended to stay in, Hz (outside it a warning shows; to be settled by testing).</summary>
+        public const float RecommendedMinScanRateHz = 5f;
+        public const float RecommendedMaxScanRateHz = 20f;
+
+        /// <summary>SLAM was tuned at 10 Hz (submaps are counted in scans): below this a SLAM run gets a warning.</summary>
+        public const float SlamMinScanRateHz = 10f;
 
         /// <summary>The shortest range the lidar can be set to, metres.</summary>
         public const float MinRangeMeters = 0.2f;
@@ -30,6 +42,9 @@ namespace RobotVacuum.Sim.Sensors
         readonly float range;
         readonly float[] bearings;
         readonly int rayCount;
+        readonly float scanRate;
+        readonly float scanInterval;
+        readonly SensorNoise noise;
         readonly RaycastHit2D[] hits = new RaycastHit2D[8];
         float nextScanTime;
 
@@ -39,7 +54,19 @@ namespace RobotVacuum.Sim.Sensors
         /// <param name="requestedRayCount">Ray count; used exactly after clamping to 8–360.</param>
         /// <param name="cellSizeMeters">The grid cell size, only for the overlap warning.</param>
         public LidarSensor(bool enabled, float rangeMeters, float halfAngleDegrees, int requestedRayCount, float cellSizeMeters)
+            : this(enabled, rangeMeters, halfAngleDegrees, requestedRayCount, cellSizeMeters, DefaultScanRateHz, SensorNoise.Default)
         {
+        }
+
+        /// <param name="scanRateHz">Scans per simulated second, held to <see cref="MinScanRateHz"/>–<see cref="MaxScanRateHz"/>
+        /// (not a number = the default).</param>
+        /// <param name="noise">The run's error sizes at noise scale 1 (SLAM only).</param>
+        public LidarSensor(bool enabled, float rangeMeters, float halfAngleDegrees, int requestedRayCount, float cellSizeMeters,
+            float scanRateHz, SensorNoise noise)
+        {
+            scanRate = ClampScanRate(scanRateHz);
+            scanInterval = 1f / scanRate;
+            this.noise = noise;
             range = rangeMeters > 0f ? Mathf.Max(MinRangeMeters, rangeMeters) : DefaultRangeMeters;
 
             float[] layout = null;
@@ -56,6 +83,13 @@ namespace RobotVacuum.Sim.Sensors
             }
         }
 
+        /// <summary>The scan rate a run uses for <paramref name="hz"/>: held to <see cref="MinScanRateHz"/>–<see cref="MaxScanRateHz"/>.</summary>
+        public static float ClampScanRate(float hz) =>
+            float.IsNaN(hz) ? DefaultScanRateHz : Mathf.Clamp(hz, MinScanRateHz, MaxScanRateHz);
+
+        /// <summary>Scans per simulated second.</summary>
+        public float ScanRateHz => scanRate;
+
         public bool Enabled { get; }
         public float Range => range;
         public int RayCount => Enabled ? rayCount : 0;
@@ -65,7 +99,7 @@ namespace RobotVacuum.Sim.Sensors
             if (!Enabled || context.simTime < nextScanTime) return;
 
             // Schedule from the previous scan time, not "now", so the rate holds steady regardless of step size.
-            float interval = 1f / ScanRateHz;
+            float interval = scanInterval;
             nextScanTime = nextScanTime <= 0f ? context.simTime + interval : nextScanTime + interval;
             if (nextScanTime <= context.simTime) nextScanTime = context.simTime + interval; // never fall behind into a burst
 
@@ -84,7 +118,7 @@ namespace RobotVacuum.Sim.Sensors
                 float nominal = bearings[i];
 
                 // Where the beam physically goes. Only SLAM perturbs it.
-                float beamBearing = context.slam ? nominal + context.Noise(SensorNoiseProfile.LidarBearingSigmaDegrees) : nominal;
+                float beamBearing = context.slam ? nominal + context.Noise(noise.lidarBearingSigmaDegrees) : nominal;
 
                 float trueRange = CastRay(context, beamBearing, filter);
                 bool hit = trueRange < range;
@@ -92,8 +126,8 @@ namespace RobotVacuum.Sim.Sensors
 
                 if (context.slam && hit)
                 {
-                    float missChance = SensorNoiseProfile.LidarMissChanceAtOneMeter +
-                                       SensorNoiseProfile.LidarMissChancePerMeter * Mathf.Max(0f, trueRange - 1f);
+                    float missChance = noise.lidarMissChanceAtOneMeter +
+                                       noise.lidarMissChancePerMeter * Mathf.Max(0f, trueRange - 1f);
                     missChance = Mathf.Min(SensorNoiseProfile.LidarMissChanceCap, missChance * context.noiseScale);
 
                     if (context.Chance(missChance))
@@ -103,7 +137,7 @@ namespace RobotVacuum.Sim.Sensors
                     }
                     else
                     {
-                        float sigma = SensorNoiseProfile.LidarRangeSigmaMeters + SensorNoiseProfile.LidarRangeSigmaFraction * trueRange;
+                        float sigma = noise.lidarRangeSigmaMeters + noise.lidarRangeSigmaFraction * trueRange;
                         measured = Mathf.Clamp(trueRange + context.Noise(sigma), 0f, range);
                     }
                 }

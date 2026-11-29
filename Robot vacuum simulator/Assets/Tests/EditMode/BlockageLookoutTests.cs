@@ -111,7 +111,9 @@ namespace RobotVacuum.Tests
                 foreach (var c in GridLine.Cells(from.row, from.col, row, col))
                 {
                     Vector2 at = view.CellCenter(c.row, c.col);
-                    bool wall = view.IsBlocked(c.row, c.col) && (at.y > 0.06f || at.x < 1.08f || at.x > 1.92f);
+                    // The cat fills x 1.1..1.9 up to y 0.05, which can reach the row of cells just above the thick wall
+                    // (centres at y 0.075): those are the blocker, not a wall.
+                    bool wall = view.IsBlocked(c.row, c.col) && (at.y > 0.1f || at.x < 1.08f || at.x > 1.92f);
                     Assert.IsFalse(wall, $"a wall at {at} lies between the lookout {lookout} and the watched cell {cell}");
                 }
             }
