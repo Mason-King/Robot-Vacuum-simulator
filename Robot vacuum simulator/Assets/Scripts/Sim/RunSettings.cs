@@ -70,7 +70,7 @@ namespace RobotVacuum.Sim
         [Tooltip("The vacuum resistance (floor) sensor on/off: it reads how hard the floor under the robot is to clean. Off in a SLAM run = the robot assumes every floor cleans normally.")]
         public bool floorSensorEnabled = true;
 
-        [Tooltip("Lidar scans per simulated second, held to 1–50 Hz (at most one per physics step). Recommended 5–20 Hz; SLAM was tuned at 10 Hz.")]
+        [Tooltip("Lidar scans per simulated second, held to 1–50 Hz (at most one per physics step). Tested 5–20 Hz; below 5 Hz SLAM drifts more on large floors.")]
         public float lidarScanRateHz = Control.ControllerConstants.LidarScanRateHz;
 
         [Header("Sensor noise (SLAM only; each × the noise scale)")]

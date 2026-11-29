@@ -298,17 +298,20 @@ namespace RobotVacuum.Tests
         }
 
         [Test]
-        public void ScanRateWarning_OutsideTheRecommendedRange_AndBelowSlamsTuning()
+        public void ScanRateWarning_OnlyOutsideTheTestedRange_TheSameWithOrWithoutSlam()
         {
             var normal = Fresh(slam: false);
             var slam = Fresh(slam: true);
 
-            Assert.IsNull(AdvancedSettings.ScanRateWarning(normal, 10f));
-            Assert.IsNull(AdvancedSettings.ScanRateWarning(slam, 10f));
-            Assert.IsNull(AdvancedSettings.ScanRateWarning(normal, 7.5f), "inside the recommended range, Normal");
-            Assert.IsNotNull(AdvancedSettings.ScanRateWarning(slam, 7.5f), "below 10 Hz with SLAM");
-            Assert.IsNotNull(AdvancedSettings.ScanRateWarning(normal, 25f));
-            Assert.IsNotNull(AdvancedSettings.ScanRateWarning(normal, 2f));
+            foreach (var settings in new[] { normal, slam })
+            {
+                Assert.IsNull(AdvancedSettings.ScanRateWarning(settings, 10f));
+                Assert.IsNull(AdvancedSettings.ScanRateWarning(settings, 7.5f), "inside the tested range (no SLAM-only note any more)");
+                Assert.IsNull(AdvancedSettings.ScanRateWarning(settings, 5f), "the edges are inside");
+                Assert.IsNull(AdvancedSettings.ScanRateWarning(settings, 20f));
+                StringAssert.Contains("slower", AdvancedSettings.ScanRateWarning(settings, 25f));
+                StringAssert.Contains("seen less often", AdvancedSettings.ScanRateWarning(settings, 2f));
+            }
         }
 
         [Test]

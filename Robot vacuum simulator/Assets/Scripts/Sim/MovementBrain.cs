@@ -1086,6 +1086,20 @@ namespace RobotVacuum.Sim
             if (status != GoalStatus.Reached && status != GoalStatus.Blocked && status != GoalStatus.Unreachable) return;
             boxedGoingToLook = false;
             driver.Reset();
+
+            // The trip to look didn't get there: don't trust "the way is open". The map check can say the way is open
+            // while the planner can't find a path from where the robot is wedged; trusting it re-planned home (or asked
+            // the algorithm), failed, and came straight back here every step with no hold time used, so nothing ever
+            // ended it (Enclosed Test run 3811a369, 223–299 s). Holding instead uses up the episode's hold time, and the
+            // hold's own checks still end it as soon as the way is open, so the loop is bounded by
+            // blockageMaxHoldSeconds.
+            if (status != GoalStatus.Reached)
+            {
+                Debug.Log($"[Blockage check {simTime:F0} s] couldn't reach the lookout ({status}): holding here while watching.", this);
+                StartHold();
+                return;
+            }
+
             if (WayOpen())
             {
                 Debug.Log(boxedResumeHome

@@ -27,12 +27,17 @@ namespace RobotVacuum.Sim.Sensors
         public const float MinScanRateHz = 1f;
         public const float MaxScanRateHz = 50f;
 
-        /// <summary>The range the scan rate is recommended to stay in, Hz (outside it a warning shows; to be settled by testing).</summary>
+        /// <summary>
+        /// The tested range, Hz: outside it an information note shows (nothing is blocked). Scan-rate survey
+        /// (2026-11-29, Basic Apartment, one seed, 1–50 Hz, SLAM and Normal): SLAM drift stayed 8–15 cm worst at every
+        /// rate with no trend, coverage held (SLAM 79–83%, Normal 85–87%), and the cost grew with the rate (46× real
+        /// time at 10 Hz, 15× at 50 Hz, 91× at 1 Hz). Between scans odometry carries the pose; the scans correct it.
+        /// Large floor (Manor, Crawl, quality 2, full run): 1 Hz matched 10 Hz for the first 6,000 s, then ran about
+        /// 1.7× worse (worst 0.89 m against 0.52 m) but stayed bounded; 4,772 loop links against 29,162; 63× real time
+        /// against 22×.
+        /// </summary>
         public const float RecommendedMinScanRateHz = 5f;
         public const float RecommendedMaxScanRateHz = 20f;
-
-        /// <summary>SLAM was tuned at 10 Hz (submaps are counted in scans): below this a SLAM run gets a warning.</summary>
-        public const float SlamMinScanRateHz = 10f;
 
         /// <summary>The shortest range the lidar can be set to, metres.</summary>
         public const float MinRangeMeters = 0.2f;
