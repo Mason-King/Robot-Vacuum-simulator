@@ -218,13 +218,18 @@ namespace RobotVacuum.LevelEditor
             return level;
         }
 
+        /// <summary>The orthographic size <see cref="FrameCamera"/> gives <paramref name="bounds"/> (the run view's zoom limits are relative to it).</summary>
+        public static float FitSize(Camera camera, Rect bounds)
+        {
+            float aspect = Mathf.Max(0.1f, camera.aspect);
+            return Mathf.Max(bounds.height * 0.5f, bounds.width * 0.5f / aspect) * 1.2f + 0.6f;
+        }
+
         /// <summary>Fits an orthographic camera around <paramref name="bounds"/>, leaving room for the top bar.</summary>
         public static void FrameCamera(Camera camera, Rect bounds)
         {
-            float aspect = Mathf.Max(0.1f, camera.aspect);
-
             camera.orthographic = true;
-            camera.orthographicSize = Mathf.Max(bounds.height * 0.5f, bounds.width * 0.5f / aspect) * 1.2f + 0.6f;
+            camera.orthographicSize = FitSize(camera, bounds);
             camera.transform.position = new Vector3(bounds.center.x, bounds.center.y - camera.orthographicSize * 0.06f, -10f);
             camera.transform.rotation = Quaternion.identity;
         }

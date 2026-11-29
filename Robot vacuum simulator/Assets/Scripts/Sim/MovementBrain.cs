@@ -550,7 +550,12 @@ namespace RobotVacuum.Sim
             if (settings.slam)
             {
                 slamLocalPose = DeadReckon(slamLocalPose, out _, out odometryTurn);
+                localSlam.Watching = WaitingForBlockage; // holding to watch a blocker: scans more often (LocalSlam.Watching)
                 slamLocalPose = localSlam.Track(frame, slamLocalPose, simTime);
+                // The floor under the body is certainly free: into SLAM's active submaps too, so the next scan doesn't
+                // put back a blocker that has left (well inside only: LocalSlamConstants.FootprintFreeInsetCells in from the edge).
+                localSlam.MarkFootprintFree(slamLocalPose,
+                    robot.Shape.halfWidth - LocalSlamConstants.FootprintFreeInsetCells * writer.Grid.CellSizeMeters);
                 stepMs += stopwatch.Elapsed.TotalMilliseconds;
                 msPose += stopwatch.Elapsed.TotalMilliseconds;
                 lagParts[(int)LagLog.Part.Track] = stopwatch.Elapsed.TotalMilliseconds;

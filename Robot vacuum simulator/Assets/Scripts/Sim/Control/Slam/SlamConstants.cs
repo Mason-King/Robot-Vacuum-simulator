@@ -76,6 +76,24 @@ namespace RobotVacuum.Sim.Control
         public const float MotionFilterDegrees = 1f;
         public const float MotionFilterSeconds = 5f;
 
+        /// <summary>
+        /// While the robot holds still watching a blocker (a cat in the way), a scan is added at least this often
+        /// (at most 5 a second), instead of every <see cref="MotionFilterSeconds"/>. A cell a cat sat on for a while
+        /// reaches <see cref="MaxProbability"/> and takes about 55 clear scans to read free again: about 275 s at one
+        /// scan per 5 s, longer than the hold, so the blocker stayed on the map after it left. At 5 a second it is about
+        /// 11 s, and a blocker still there is back in about 3 s. Scans added from where the robot already stood are not
+        /// counted towards <see cref="ScansPerSubmap"/> (they add no new area), so a hold starts no extra submaps.
+        /// </summary>
+        public const float WatchingInsertSeconds = 0.2f;
+
+        /// <summary>
+        /// The floor under the robot is entered into the submaps as certainly free, in from the body's edge by this many
+        /// cells. Two, not the footprint's one: SLAM's own map is written, so a believed pose a few cm off next to a wall
+        /// must not erase the wall the matcher fits to (local drift p99 is about 5-7 cm; two cells in, the body is about
+        /// 7 cm across from its centre at the default size, so a wall cell is reached only past about 10 cm of error).
+        /// </summary>
+        public const int FootprintFreeInsetCells = 2;
+
         // ---- Scan matching (Cartographer ceres_scan_matcher) ----
 
         /// <summary>

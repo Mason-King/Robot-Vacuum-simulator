@@ -60,6 +60,7 @@ namespace RobotVacuum.LevelEditor
         VisualElement resumeButton; // shown while the run is held at a stop (2.11): the minimized stop card
         bool stopPaused;            // the simulation is paused because the run is held at a stop
         Label seedLabel;
+        SimViewControl view;        // zoom and pan of the floor plan
 
         VacuumSettings Settings => SimConfig.Vacuum;
         LevelData Level => level;
@@ -80,6 +81,9 @@ namespace RobotVacuum.LevelEditor
             overlay = new OverlayLayer();
             var screen = Ui.Div(app, "le-screen");
             screen.pickingMode = PickingMode.Ignore;
+
+            // Behind the bars: zoom and pan for the floor plan (display only).
+            view = new SimViewControl(screen, ViewBounds);
 
             speed = SimLauncher.TakeRerunSpeed() ?? speed; // Run Again keeps the speed the last run was played at
             BuildControls(Ui.Div(screen, "le-float le-run-bar"));
@@ -169,6 +173,8 @@ namespace RobotVacuum.LevelEditor
             };
             Ui.Tooltip(speedSlider, "Simulation speed, from ¼× to 100× real time. Drag, or type a value and press Enter.");
             bar.Add(speedSlider);
+
+            Ui.IconButton(bar, IconKind.Fit, "Fit the floor plan (F, or double-click). Scroll to zoom, drag to pan.", () => view?.Fit(), "le-btn--ghost");
 
             VisualElement settingsButton = null;
             settingsButton = Ui.Button(bar, "Settings", IconKind.Sliders, () => ShowVacuumSettings(settingsButton), "le-btn--ghost");
@@ -746,8 +752,20 @@ namespace RobotVacuum.LevelEditor
             Physics2D.SyncTransforms();
         }
 
+        /// <summary>The floor plan's bounds in world space, for the view's Fit; null with no run.</summary>
+        Rect? ViewBounds()
+        {
+            var renderer = world?.Renderer;
+            if (renderer == null || level == null) return null;
+            var bounds = level.Bounds();
+            Vector2 a = renderer.LevelToWorld(bounds.min);
+            Vector2 b = renderer.LevelToWorld(bounds.max);
+            return Rect.MinMaxRect(Mathf.Min(a.x, b.x), Mathf.Min(a.y, b.y), Mathf.Max(a.x, b.x), Mathf.Max(a.y, b.y));
+        }
+
         void HookEscape(IPanel panel)
         {
+            panel.visualTree.RegisterCallback<KeyDownEvent>(evt => view?.OnKeyDown(evt), TrickleDown.TrickleDown);
             panel.visualTree.RegisterCallback<KeyDownEvent>(evt =>
             {
                 if (evt.keyCode != KeyCode.Escape) return;
