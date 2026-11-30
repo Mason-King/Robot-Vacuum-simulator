@@ -52,6 +52,14 @@ namespace RobotVacuum.Sim.Control
         public Vector2 AnchorWorld => anchor;
         public float CellSizeMeters => cellSize;
 
+        /// <summary>
+        /// The lidar's range noise at noise scale 1 (σ = metres + fraction × range), for the free-space margin. Defaults
+        /// to the sensor's stock values; a run with its own lidar range error (Advanced settings) sets its own, so SLAM
+        /// allows for the error the sensor really has.
+        /// </summary>
+        public float RangeSigmaMeters { get; set; } = Sensors.SensorNoiseProfile.LidarRangeSigmaMeters;
+        public float RangeSigmaFraction { get; set; } = Sensors.SensorNoiseProfile.LidarRangeSigmaFraction;
+
         /// <summary>Scans inserted so far.</summary>
         public int ScanCount { get; private set; }
 
@@ -129,7 +137,7 @@ namespace RobotVacuum.Sim.Control
                 float length;
                 if (rays[i].hit)
                 {
-                    float sigma = Sensors.SensorNoiseProfile.LidarRangeSigmaMeters + Sensors.SensorNoiseProfile.LidarRangeSigmaFraction * rays[i].range;
+                    float sigma = RangeSigmaMeters + RangeSigmaFraction * rays[i].range;
                     length = rays[i].range > marginFromRange ? rays[i].range - marginPerSigma * sigma : rays[i].range;
                 }
                 else

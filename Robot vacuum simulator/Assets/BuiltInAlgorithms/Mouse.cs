@@ -21,7 +21,10 @@ namespace RobotVacuum.Algorithms
     ///   3. THE MIDDLE: when the room's deepest floor is more than <see cref="MiddleFraction"/> of a spacing past the last
     ///      ring, a last run along that ridge finishes it.
     ///   4. PATCHES (only when <see cref="PatchUp"/> is on, as in Crawl): whatever is still below the target.
-    /// Every run is at sweep speed, one pass: the spacing is worked out per room as in Crawl (the widest whose worst
+    /// Floor too hard to reach the target in one pass even at the closest spacing: the room's rings are driven again,
+    /// up to <see cref="MaxRingPasses"/> passes in all, at the widest spacing that reaches it in that many (each pass
+    /// only where the floor is still below the target).
+    /// Otherwise every run is at sweep speed, one pass: the spacing is worked out per room as in Crawl (the widest whose worst
     /// point reaches the target at the controller's floor speed). Near obstacles (ring 0, along walls and around
     /// furniture), where turns and bumps already add cleaning, the pass aims at <see cref="ObstacleTargetFraction"/> of
     /// the target (<see cref="DriveRequests.SweepTargetFraction"/>); open floor at the full target.
@@ -44,6 +47,9 @@ namespace RobotVacuum.Algorithms
 
         /// <summary>The closest ring spacing, as a fraction of the brush width.</summary>
         public const float MinSpacingFraction = 0.25f;
+
+        /// <summary>Floor too hard to reach the target in one pass even at the closest spacing gets at most this many passes of rings.</summary>
+        public const int MaxRingPasses = 4;
 
         /// <summary>Spacings tried, from the widest down, in steps of this, meters.</summary>
         public const float SpacingStepMeters = 0.005f;
@@ -115,9 +121,11 @@ namespace RobotVacuum.Algorithms
         readonly Dictionary<long, int> plannedLevel = new Dictionary<long, int>(); // each cell's ring, fixed when first planned (-1: none)
         readonly Dictionary<long, int> patchVisits = new Dictionary<long, int>();
         readonly Dictionary<int, float> exposureAt = new Dictionary<int, float>();
+        readonly Dictionary<int, int> roomPass = new Dictionary<int, int>(); // the ring pass each room is on (0 = first)
 
         // Per decision.
         readonly Dictionary<int, float> roomSpacing = new Dictionary<int, float>();
+        readonly Dictionary<int, int> roomPasses = new Dictionary<int, int>();
         float[] roomDistance = new float[0];
         Vec2 anchor;
         Vec2? roomAt;
@@ -153,6 +161,7 @@ namespace RobotVacuum.Algorithms
             looked.Clear();
             plannedLevel.Clear();
             patchVisits.Clear();
+            roomPass.Clear();
             roomAt = null;
             activity = "starting";
             rings = middles = looks = stubs = 0;
@@ -233,12 +242,14 @@ namespace RobotVacuum.Algorithms
 
             anchor = map.AnchorWorld;
             roomSpacing.Clear();
+            roomPasses.Clear();
             MeasureRoomDistances();
 
             foreach (int room in RoomsInOrder(map, here))
             {
                 if (context.slam && PlanLook(map, room)) return Begin("looking", room);
                 int planned = PlanRing(map, room, out string what);
+                if (planned <= 0 && NextPass(room)) planned = PlanRing(map, room, out what);
                 if (planned > 0) return Begin(what, room);
                 if (PatchUp && PlanPatch(map, room, here)) return Begin("patch", room);
             }
@@ -253,7 +264,8 @@ namespace RobotVacuum.Algorithms
             Vec2 first = plan[0].point;
             if (room >= 0) roomAt = plan[plan.Count - 1].point;
             float distance = PathNear(first);
-            string where = room >= 0 ? $" in room {room} of {analysis.RoomCount} (rings {RoomSpacing(room) * 100f:F1} cm apart)" : "";
+            string passes = room >= 0 && RoomPasses(room) > 1 ? $", pass {CurrentPass(room) + 1} of {RoomPasses(room)}" : "";
+            string where = room >= 0 ? $" in room {room} of {analysis.RoomCount} (rings {RoomSpacing(room) * 100f:F1} cm apart{passes})" : "";
             string how = float.IsPositiveInfinity(distance) ? "not on known floor" : distance.ToString("F1") + " m by known floor";
             context.Log($"{what}{where}: to ({first.x:F2}, {first.y:F2}), {how}, {plan.Count} waypoints");
             return true;
@@ -356,32 +368,84 @@ namespace RobotVacuum.Algorithms
             context.targetCleanliness * resistance * DriveRequests.SweepSpeedFloor * DriveRequests.SweepSpeedSafety /
             Math.Max(1e-3f, context.vacuumPower);
 
+        /// <summary>The median believed resistance over the room's felt cells, as Crawl (cells still at the default are not felt yet).</summary>
         float RoomResistance(int room)
         {
             var values = new List<float>();
-            ForRoomCells(room, (row, col) => values.Add(analysis.VacuumResistance(row, col)));
-            if (values.Count == 0) return 1f;
+            ForRoomCells(room, (row, col) =>
+            {
+                float value = analysis.VacuumResistance(row, col);
+                if (value != BoustrophedonCrawl.DefaultResistance) values.Add(value);
+            });
+            if (values.Count == 0) return BoustrophedonCrawl.DefaultResistance;
             values.Sort();
             return Math.Max(1e-3f, values[values.Count / 2]);
         }
 
-        /// <summary>The widest ring spacing whose worst point reaches the target in one pass at the floor speed (as Crawl).</summary>
+        /// <summary>
+        /// The widest ring spacing whose worst point reaches the target at the floor speed in the room's number of passes
+        /// (<see cref="RoomPasses"/>; one, unless the floor is too hard), as Crawl.
+        /// </summary>
         float RoomSpacing(int room)
         {
             if (room < 0) return context.cleaningWidth * MaxSpacingFraction;
             if (roomSpacing.TryGetValue(room, out float cached)) return cached;
             float need = RequiredExposure(RoomResistance(room));
             float widest = context.cleaningWidth * MaxSpacingFraction, closest = context.cleaningWidth * MinSpacingFraction;
+
+            float closestExposure = ExposureFor((float)Math.Round(closest * 1000f) / 1000f);
+            int passes = closestExposure > 0f ? (int)Math.Ceiling(need / closestExposure - 1e-4f) : 1;
+            passes = Math.Max(1, Math.Min(MaxRingPasses, passes));
+
             float chosen = closest;
             for (float s = widest; s >= closest - 1e-4f; s -= SpacingStepMeters)
             {
-                if (ExposureFor(s) < need) continue;
+                if (ExposureFor(s) * passes < need) continue;
                 chosen = s;
                 break;
             }
             chosen = (float)Math.Round(chosen * 1000f) / 1000f;
             roomSpacing[room] = chosen;
+            roomPasses[room] = passes;
             return chosen;
+        }
+
+        int RoomPasses(int room)
+        {
+            if (room < 0) return 1;
+            RoomSpacing(room);
+            return roomPasses.TryGetValue(room, out int passes) ? passes : 1;
+        }
+
+        int CurrentPass(int room)
+        {
+            int pass = roomPass.TryGetValue(room, out int p) ? p : 0;
+            return Math.Min(pass, RoomPasses(room) - 1);
+        }
+
+        /// <summary>
+        /// Every ring in the room driven, floor still below the target, and a pass left: the room's rings are opened again
+        /// (their levels stay as planned) for the next pass. False when there is no pass left or nothing to do.
+        /// </summary>
+        bool NextPass(int room)
+        {
+            int pass = CurrentPass(room);
+            if (pass + 1 >= RoomPasses(room)) return false;
+            bool dirt = false;
+            ForRoomCells(room, (row, col) =>
+            {
+                if (!dirt && Dirty(row, col)) dirt = true;
+            });
+            if (!dirt) return false;
+
+            roomPass[room] = pass + 1;
+            ForRoomCells(room, (row, col) =>
+            {
+                for (int r = row - 1; r <= row + 1; r++)
+                    for (int c = col - 1; c <= col + 1; c++)
+                        ringed.Remove(CellKey(r, c));
+            });
+            return true;
         }
 
         float ExposureFor(float spacingMeters)
@@ -615,7 +679,7 @@ namespace RobotVacuum.Algorithms
             var run = level == 0 ? EdgeRun(map, points) : StraightRun(map, points);
             float exposure = level == 0
                 ? CoverageMath.EdgeExposure(context.BrushRadius, EdgeInsetMeters)
-                : ExposureFor(RoomSpacing(room));
+                : ExposureFor(RoomSpacing(room)) * RoomPasses(room); // over all its passes: each pass gives its share
             float fraction = level == 0 ? ObstacleTargetFraction : 1f;
 
             int firstStep = plan.Count;

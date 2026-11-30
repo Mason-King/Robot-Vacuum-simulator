@@ -27,6 +27,19 @@ namespace RobotVacuum.Tests
             planner = new PathPlanner(view, Radius + ControllerConstants.ClearanceMarginMeters);
             map = new BeliefMapAdapter(view, planner);
             sweptSlowly = 0;
+            floorResistance = 1f;
+        }
+
+        /// <summary>The floor's vacuum resistance for the follower's cleaning and sweep speed (1 = normal).</summary>
+        float floorResistance;
+
+        /// <summary>Gives every cell in the rectangle the vacuum resistance belief, as the floor sensor would.</summary>
+        void HardFloor(float minX, float minY, float maxX, float maxY, float resistance)
+        {
+            floorResistance = resistance;
+            for (float x = minX; x <= maxX; x += 0.025f)
+                for (float y = minY; y <= maxY; y += 0.025f)
+                    if (view.TryWorldToCell(new Vector2(x, y), out var c)) writer.SetVacuumResistance(c.row, c.col, resistance);
         }
 
         void Wall(Vector2 a, Vector2 b)
@@ -192,7 +205,7 @@ namespace RobotVacuum.Tests
                     if (drive.Mode == DriveMode.Sweep) sweptSlowly++;
                     speed = drive.Mode == DriveMode.Sweep
                         ? Mathf.Min(full, Mathf.Max(ControllerConstants.SweepSpeedFloor,
-                            CoverageMath.SweepSpeed(drive.SweepExposureMeters, 1f, 1f, Target) / ControllerConstants.SweepSpeedSafety))
+                            CoverageMath.SweepSpeed(drive.SweepExposureMeters, 1f, floorResistance, Target) / ControllerConstants.SweepSpeedSafety))
                         : full;
                     if (!map.FindPath(f.position.ToApi(), next.Value, path, out _))
                     {
@@ -235,7 +248,7 @@ namespace RobotVacuum.Tests
             for (int r = low.row; r <= high.row; r++)
                 for (int c = low.col; c <= high.col; c++)
                     if ((view.CellCenter(r, c) - p).sqrMagnitude <= Radius * Radius)
-                        writer.AddDwellAndCleanliness(r, c, dt, dt);
+                        writer.AddDwellAndCleanliness(r, c, dt, dt / floorResistance);
         }
 
         /// <summary>The share of the floor where the body fits that has reached the target.</summary>
@@ -275,6 +288,37 @@ namespace RobotVacuum.Tests
             Assert.GreaterOrEqual(coverage, 0.95f, "the floor where the body fits reaches the target");
             Assert.Less(median, 2.5f * Target, "one pass, then patches: not pass after pass over the whole room");
             Assert.Greater(sweptSlowly, 0, "Crawl cleans at sweep speed");
+        }
+
+        [Test]
+        public void Crawl_FloorTooHardForOnePass_LanesItTwice_AtAWiderSpacing()
+        {
+            // Effort 3.3: even the closest spacing (8.5 cm) gives the worst point only about 64% of the target in one pass
+            // at the floor speed. Crawl lanes the room twice instead, at the widest spacing that reaches it in two.
+            const float Hard = 3.3f;
+            Polygon(new Vector2(-1.5f, -1f), new Vector2(1.5f, -1f), new Vector2(1.5f, 1f), new Vector2(-1.5f, 1f));
+            HardFloor(-1.5f, -1f, 1.5f, 1f, Hard);
+            var start = new Vector2(-1f, -0.5f);
+            view.SetBelievedPose(new RobotPose(start, 0f));
+
+            var log = new List<string>();
+            var algorithm = new BoustrophedonCrawl();
+            algorithm.Initialize(Context(log: log.Add));
+            algorithm.NextGoal(map, new Pose2(start.ToApi(), 0f), GoalStatus.None);
+
+            float need = Target * Hard * DriveRequests.SweepSpeedFloor * DriveRequests.SweepSpeedSafety;
+            float spacing = algorithm.LaneSpacing;
+            Assert.AreEqual(2, algorithm.LanePasses, "two passes");
+            Assert.GreaterOrEqual(CoverageMath.LaneExposure(spacing, Radius) * 2f, need, "two passes reach the target");
+            Assert.Greater(spacing, 2f * Radius * BoustrophedonCrawl.MinSpacingFraction + 0.005f, "wider than the closest spacing");
+
+            var f = Run(algorithm, start, 6000f);
+            float coverage = Coverage(out float area);
+            Debug.Log($"Crawl, hard floor: {coverage:P1} of {area:F2} m² at target, lanes {spacing * 100f:F1} cm apart, " +
+                      $"{f.seconds:F0} s, finished {f.finished}\n  " + string.Join("\n  ", log.FindAll(l => l.StartsWith("lanes"))));
+            Assert.IsTrue(f.finished);
+            Assert.IsTrue(log.Exists(l => l.Contains("pass 2 of 2")), "the second pass was driven");
+            Assert.GreaterOrEqual(coverage, 0.95f, "the floor where the body fits reaches the target");
         }
 
         /// <summary>The median believed cleanliness over the floor where the body fits.</summary>

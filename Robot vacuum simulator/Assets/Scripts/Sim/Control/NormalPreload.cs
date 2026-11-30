@@ -93,7 +93,9 @@ namespace RobotVacuum.Sim.Control
 
                     var floor = level.FloorTypeOf(room);
                     float ease = floor != null ? Mathf.Max(MinFloorEase, floor.speedMultiplier) : 1f;
-                    float resistance = floor != null && floor.cleaningEffort > 0f ? floor.cleaningEffort : 1f;
+                    // The effort in force, including the Configuration screen's adjustment: the same value the External Model scores with.
+                    float effort = FloorTuning.CleaningEffort(floor);
+                    float resistance = effort > 0f ? effort : 1f;
 
                     writer.Preload(row, col, ease, resistance);
                     writer.SetEase(row, col, ease);

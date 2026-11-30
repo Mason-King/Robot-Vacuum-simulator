@@ -363,7 +363,10 @@ namespace RobotVacuum.Sim
             map = new BeliefMapAdapter(view, planner);
             blockage = new BlockageCheck(view, map);
 
-            localSlam = settings.slam ? new LocalSlam(anchor, cellSize, settings.correctionQuality, settings.noiseScale) : null;
+            localSlam = settings.slam
+                ? new LocalSlam(anchor, cellSize, settings.correctionQuality, settings.noiseScale,
+                    settings.noise.lidarRangeSigmaMeters, settings.noise.lidarRangeSigmaFraction)
+                : null;
             globalSlam = settings.slam && settings.loopClosure
                 ? new GlobalSlam(localSlam, settings.loopClosureSearchMeters, settings.loopClosureMinScore)
                 : null;
