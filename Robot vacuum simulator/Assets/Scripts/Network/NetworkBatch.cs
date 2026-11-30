@@ -93,7 +93,8 @@ namespace RobotVacuum.Network
 
             if (RunSettings.IsSet(settings.cellSizeMeters)) config.simulation.cellSizeMeters = settings.cellSizeMeters;
             if (RunSettings.IsSet(settings.targetMaxClean)) config.simulation.targetMaxClean = settings.targetMaxClean;
-            config.simulation.maxSimulatedSeconds = Math.Max(60f, spec.maxMinutes * 60f);
+            // The same limit the in-app batch uses (the job takes 1 s to 24 h; a floor of 60 s here made short limits differ).
+            config.simulation.maxSimulatedSeconds = Math.Max(1f, spec.maxMinutes * 60f);
             config.simulation.telemetryInterval = SimConfig.TelemetryInterval;
             config.simulation.heatmapMode = settings.heatmapMode.ToString();
 

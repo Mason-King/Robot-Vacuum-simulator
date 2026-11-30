@@ -17,6 +17,9 @@ namespace RobotVacuum.Algorithms
     ///      resistance (the median): the widest spacing whose worst-covered point still reaches the target at the floor
     ///      speed (<see cref="CoverageMath.LaneExposure"/>), no wider than <see cref="MaxSpacingFraction"/> of the brush
     ///      and no closer than <see cref="MinSpacingFraction"/>.
+    ///      Floor too hard for that (the closest spacing still short of the target in one pass at the floor speed): the
+    ///      lanes are driven in as many PASSES as it needs (at most <see cref="MaxLanePasses"/>), over the same lanes,
+    ///      at the widest spacing that reaches the target in that many passes. Each pass covers only what is still dirty.
     ///   3. PATCHES: whatever is still below the target, as connected clusters, nearest first, each cell visited at most
     ///      <see cref="PatchVisits"/> times. Never another whole pass over the room.
     /// Then the nearest room with work (by path over known floor). SLAM: when no room has work but the map has a
@@ -35,8 +38,14 @@ namespace RobotVacuum.Algorithms
         /// <summary>The closest lane spacing, as a fraction of the brush width (floor too hard to clean even at this is left to patches).</summary>
         public const float MinSpacingFraction = 0.25f;
 
+        /// <summary>Floor too hard to reach the target in one pass even at the closest spacing is laned this many times at most.</summary>
+        public const int MaxLanePasses = 4;
+
         /// <summary>Spacings tried, from the widest down, in steps of this, metres.</summary>
         public const float SpacingStepMeters = 0.005f;
+
+        /// <summary>The Internal Model's vacuum resistance belief before the floor sensor has felt a cell.</summary>
+        public const float DefaultResistance = 1f;
 
         /// <summary>A cell counts as clean at this fraction of the target.</summary>
         public const float CleanEnough = 0.95f;
@@ -114,18 +123,20 @@ namespace RobotVacuum.Algorithms
         readonly Dictionary<long, int> patchVisits = new Dictionary<long, int>();
         readonly Dictionary<long, List<(float s0, float s1)>> swept = new Dictionary<long, List<(float, float)>>();
         readonly Dictionary<int, float> exposureAt = new Dictionary<int, float>(); // LaneExposure by spacing (mm)
+        readonly Dictionary<int, int> roomPass = new Dictionary<int, int>(); // the lane pass each room is on (0 = first)
         int questions;
 
         // Per decision.
         readonly Dictionary<int, Vec2> roomWalls = new Dictionary<int, Vec2>();
         readonly Dictionary<int, float> roomSpacing = new Dictionary<int, float>();
+        readonly Dictionary<int, int> roomPasses = new Dictionary<int, int>();
         readonly Dictionary<int, List<Run>> roomRuns = new Dictionary<int, List<Run>>();
         float[] roomDistance = new float[0];
 
         // The lane frame in use: lanes along `along`, at across-offsets lane × spacing from the map's anchor.
         Vec2 laneAnchor, along = new Vec2(1f, 0f), across = new Vec2(0f, 1f);
         float spacing;
-        int frameKey, spacingKey;
+        int frameKey, spacingKey, passIndex, passCount = 1;
         Vec2? roomAt;
         string activity = "starting";
 
@@ -149,6 +160,8 @@ namespace RobotVacuum.Algorithms
 
         // For tests and the overlay.
         public float LaneSpacing => spacing;
+        /// <summary>How many times the current room's lanes are driven (1 unless its floor is too hard for one pass).</summary>
+        public int LanePasses => passCount;
         public Vec2 LaneDirection => along;
         public int RoomCount => analysis != null ? analysis.RoomCount : 0;
         public IReadOnlyList<(Vec2 a, Vec2 b)> Doorways => analysis != null ? analysis.Doorways : Array.Empty<(Vec2, Vec2)>();
@@ -160,6 +173,7 @@ namespace RobotVacuum.Algorithms
             analysis = context.analysis ?? throw new InvalidOperationException("Boustrophedon Crawl needs the controller's map analysis (AlgorithmContext.analysis).");
             spacing = context.cleaningWidth * MaxSpacingFraction;
             swept.Clear();
+            roomPass.Clear();
             plan.Clear();
             planIndex = 0;
             skipped.Clear();
@@ -242,6 +256,7 @@ namespace RobotVacuum.Algorithms
             laneAnchor = map.AnchorWorld;
             roomWalls.Clear();
             roomSpacing.Clear();
+            roomPasses.Clear();
             roomRuns.Clear();
             MeasureRoomDistances();
 
@@ -264,7 +279,8 @@ namespace RobotVacuum.Algorithms
             Vec2 first = plan[0].point;
             if (room >= 0) roomAt = plan[plan.Count - 1].point;
             float distance = PathNear(first);
-            string where = room >= 0 ? $" in room {room} of {analysis.RoomCount} (lanes {RoomSpacing(room) * 100f:F1} cm apart)" : "";
+            string passes = room >= 0 && RoomPasses(room) > 1 ? $", pass {CurrentPass(room) + 1} of {RoomPasses(room)}" : "";
+            string where = room >= 0 ? $" in room {room} of {analysis.RoomCount} (lanes {RoomSpacing(room) * 100f:F1} cm apart{passes})" : "";
             string how = float.IsPositiveInfinity(distance) ? "not on known floor" : distance.ToString("F1") + " m by known floor";
             context.Log($"{what}{where}: to ({first.x:F2}, {first.y:F2}), {how}, {plan.Count} waypoints");
             return true;
@@ -394,32 +410,66 @@ namespace RobotVacuum.Algorithms
             context.targetCleanliness * resistance * DriveRequests.SweepSpeedFloor * DriveRequests.SweepSpeedSafety /
             Math.Max(1e-3f, context.vacuumPower);
 
-        /// <summary>The room's floor resistance: the median of what the robot believes for its cells.</summary>
+        /// <summary>
+        /// The room's floor resistance: the median of what the robot believes for the cells whose floor it has felt.
+        /// A cell still at the default belief (exactly <see cref="DefaultResistance"/>) hasn't been felt yet: in SLAM
+        /// that is most of a room the robot has only just entered, and counting those would hold the median at the
+        /// default however hard the floor really is (lanes laid too far apart). A felt reading carries sensor noise,
+        /// so it is never exactly the default. With nothing felt yet, the default.
+        /// </summary>
         float RoomResistance(int room)
         {
             var values = new List<float>();
-            ForRoomCells(room, (row, col) => values.Add(analysis.VacuumResistance(row, col)));
-            if (values.Count == 0) return 1f;
+            ForRoomCells(room, (row, col) =>
+            {
+                float value = analysis.VacuumResistance(row, col);
+                if (value != DefaultResistance) values.Add(value);
+            });
+            if (values.Count == 0) return DefaultResistance;
             values.Sort();
             return Math.Max(1e-3f, values[values.Count / 2]);
         }
 
-        /// <summary>The widest lane spacing (in steps of <see cref="SpacingStepMeters"/>) whose worst point reaches the target in one pass at the floor speed.</summary>
+        /// <summary>
+        /// The widest lane spacing (in steps of <see cref="SpacingStepMeters"/>) whose worst point reaches the target at
+        /// the floor speed in the room's number of passes (<see cref="RoomPasses"/>; one, unless the floor is too hard).
+        /// </summary>
         float RoomSpacing(int room)
         {
             if (roomSpacing.TryGetValue(room, out float cached)) return cached;
             float need = RequiredExposure(RoomResistance(room));
             float widest = context.cleaningWidth * MaxSpacingFraction, closest = context.cleaningWidth * MinSpacingFraction;
+
+            // How many passes: one if the closest spacing reaches the target in one, else as many as it takes (capped).
+            float closestExposure = ExposureFor((float)Math.Round(closest * 1000f) / 1000f);
+            int passes = closestExposure > 0f ? (int)Math.Ceiling(need / closestExposure - 1e-4f) : 1;
+            passes = Math.Max(1, Math.Min(MaxLanePasses, passes));
+
             float chosen = closest;
             for (float s = widest; s >= closest - 1e-4f; s -= SpacingStepMeters)
             {
-                if (ExposureFor(s) < need) continue;
+                if (ExposureFor(s) * passes < need) continue;
                 chosen = s;
                 break;
             }
             chosen = (float)Math.Round(chosen * 1000f) / 1000f; // whole millimetres: the same spacing every time it is worked out
             roomSpacing[room] = chosen;
+            roomPasses[room] = passes;
             return chosen;
+        }
+
+        /// <summary>How many times the room's lanes are driven (1 unless even the closest spacing can't reach the target in one).</summary>
+        int RoomPasses(int room)
+        {
+            RoomSpacing(room);
+            return roomPasses.TryGetValue(room, out int passes) ? passes : 1;
+        }
+
+        /// <summary>The lane pass the room is on (0 = the first), never past its last.</summary>
+        int CurrentPass(int room)
+        {
+            int pass = roomPass.TryGetValue(room, out int p) ? p : 0;
+            return Math.Min(pass, RoomPasses(room) - 1);
         }
 
         float ExposureFor(float spacingMeters)
@@ -501,9 +551,12 @@ namespace RobotVacuum.Algorithms
             degrees = ((degrees % 180.0) + 180.0) % 180.0;
             frameKey = (int)Math.Round(degrees / 2.0) % 90;
             spacingKey = (int)Math.Round(spacing * 1000f) & 0x3FF;
+            passCount = RoomPasses(room);
+            passIndex = CurrentPass(room);
         }
 
-        long SweptKey(int lane) => ((long)spacingKey << 48) ^ ((long)(frameKey + 1) << 40) ^ (uint)lane;
+        // The pass is part of the key: a lane swept on pass 1 is still to do on pass 2.
+        long SweptKey(int lane) => ((long)spacingKey << 48) ^ ((long)(frameKey + 1) << 40) ^ ((long)passIndex << 32) ^ (uint)lane;
 
         void MarkSwept(long key, float s0, float s1)
         {
@@ -528,8 +581,33 @@ namespace RobotVacuum.Algorithms
         {
             UseFrame(room);
             if (roomRuns.TryGetValue(room, out var cached)) return cached;
-            var runs = new List<Run>();
+
+            // A pass with nothing left to lane while the room still has dirty floor: on to the next pass, if there is one.
+            var runs = LaneRuns(room);
+            while (runs.Count == 0 && passIndex + 1 < passCount && RoomHasDirt(room))
+            {
+                roomPass[room] = passIndex + 1;
+                UseFrame(room);
+                runs = LaneRuns(room);
+            }
             roomRuns[room] = runs;
+            return runs;
+        }
+
+        bool RoomHasDirt(int room)
+        {
+            bool found = false;
+            ForRoomCells(room, (row, col) =>
+            {
+                if (!found && Dirty(row, col)) found = true;
+            });
+            return found;
+        }
+
+        /// <summary>The runs still to do on the current pass (see <see cref="Runs"/>).</summary>
+        List<Run> LaneRuns(int room)
+        {
+            var runs = new List<Run>();
 
             float sMin = float.PositiveInfinity, sMax = float.NegativeInfinity, tMin = float.PositiveInfinity, tMax = float.NegativeInfinity;
             ForRoomCells(room, (row, col) =>
@@ -950,7 +1028,9 @@ namespace RobotVacuum.Algorithms
         {
             var mine = Runs(room).FindAll(r => !IsSkipped(map, RunKey(r)));
             if (mine.Count == 0) return false;
-            float exposure = ExposureFor(spacing);
+            // The exposure the cell gets over all its passes: the controller's sweep speed reaches the target in that
+            // many (each pass gives its share).
+            float exposure = ExposureFor(spacing) * passCount;
 
             // Start from the nearest END of a block of runs: a run with no overlapping run in the lane on one side. For a whole
             // room that is its first or last lane; for leftover fragments, the nearest fragment, swept on through its
@@ -1236,7 +1316,7 @@ namespace RobotVacuum.Algorithms
 
         static long PointKey(Vec2 p) => (1L << 62) ^ ((long)(int)Math.Floor(p.x / 0.25f) << 24) ^ (long)(int)Math.Floor(p.y / 0.25f);
 
-        long RunKey(Run r) => (2L << 61) ^ ((long)spacingKey << 50) ^ ((long)frameKey << 40) ^ ((long)r.lane << 24) ^ (long)(int)Math.Floor(r.s0 / 0.25f);
+        long RunKey(Run r) => (2L << 61) ^ ((long)spacingKey << 50) ^ ((long)frameKey << 40) ^ ((long)r.lane << 24) ^ ((long)passIndex << 20) ^ (long)(int)Math.Floor(r.s0 / 0.25f);
 
         void Skip(IBeliefMap map, long key) => skipped[key] = (map.ChangeCounter, questions);
 

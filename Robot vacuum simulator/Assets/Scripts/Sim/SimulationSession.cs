@@ -333,6 +333,7 @@ namespace RobotVacuum.Sim
                     headless = Headless,
                     playbackSpeed = Headless ? SimulationSpeed.MaxPlaybackSpeed : 1f,
                     startedUtc = DateTime.UtcNow.ToString("o"),
+                    floorEfforts = RobotVacuum.Level.FloorTuning.InForce(),
                 }.WriteTo(Path.Combine(RunFolder, RunArtifacts.ConfigFileName));
 
                 clock = Runner.Root.AddComponent<SessionClock>();

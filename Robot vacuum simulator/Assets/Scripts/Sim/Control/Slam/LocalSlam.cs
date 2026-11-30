@@ -99,6 +99,7 @@ namespace RobotVacuum.Sim.Control
         readonly HashSet<long> changedSet = new HashSet<long>();
 
         readonly float freeSpaceMargin;
+        readonly float rangeSigmaMeters, rangeSigmaFraction;
         RobotPose lastInserted;
         float lastInsertedTime;
         bool anyInserted;
@@ -115,10 +116,16 @@ namespace RobotVacuum.Sim.Control
         public int WatchingInserts { get; private set; }
 
         /// <param name="noiseScale">The run's sensor noise setting: the free-space margin scales with it (0 = exact lidar, no margin).</param>
-        public LocalSlam(Vector2 anchorWorld, float cellSizeMeters, PoseCorrectionQuality quality, float noiseScale)
+        /// <param name="rangeSigmaMeters">The run's lidar range error at noise 1, fixed part (default: the sensor's stock value).</param>
+        /// <param name="rangeSigmaFraction">The same, the part that grows with range.</param>
+        public LocalSlam(Vector2 anchorWorld, float cellSizeMeters, PoseCorrectionQuality quality, float noiseScale,
+            float rangeSigmaMeters = Sensors.SensorNoiseProfile.LidarRangeSigmaMeters,
+            float rangeSigmaFraction = Sensors.SensorNoiseProfile.LidarRangeSigmaFraction)
         {
             anchor = anchorWorld;
             cellSize = cellSizeMeters;
+            this.rangeSigmaMeters = Mathf.Max(0f, rangeSigmaMeters);
+            this.rangeSigmaFraction = Mathf.Max(0f, rangeSigmaFraction);
             freeSpaceMargin = S.FreeSpaceMarginSigmas * Mathf.Max(0f, noiseScale);
             Profile = PoseCorrectionProfile.For(quality);
         }
@@ -369,7 +376,11 @@ namespace RobotVacuum.Sim.Control
                 active[0].Finished = true;
                 active.RemoveAt(0);
             }
-            var submap = new Submap(submaps.Count, new ProbabilityGrid(anchor, cellSize), origin);
+            var submap = new Submap(submaps.Count, new ProbabilityGrid(anchor, cellSize)
+            {
+                RangeSigmaMeters = rangeSigmaMeters,
+                RangeSigmaFraction = rangeSigmaFraction,
+            }, origin);
             submaps.Add(submap);
             active.Add(submap);
         }
