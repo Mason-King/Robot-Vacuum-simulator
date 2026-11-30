@@ -205,6 +205,39 @@ namespace RobotVacuum.Sim.Control
             }
         }
 
+        /// <summary>
+        /// Certain free floor (the robot's body is on it): every cell whose centre is within <paramref name="radius"/>
+        /// of <paramref name="center"/> goes to the minimum probability. Cells already there are left alone, so a body
+        /// on clear floor changes nothing.
+        /// </summary>
+        public void SetFreeDisc(Vector2 center, float radius, List<long> changed)
+        {
+            if (radius <= 0f || float.IsNaN(center.x) || float.IsNaN(center.y)) return;
+            if (!TryCell(center - new Vector2(radius, radius), out int minRow, out int minCol)) return;
+            if (!TryCell(center + new Vector2(radius, radius), out int maxRow, out int maxCol)) return;
+
+            float radiusSq = radius * radius;
+            for (int row = minRow; row <= maxRow; row++)
+            {
+                float dy = anchor.y + (row + 0.5f) * cellSize - center.y;
+                for (int col = minCol; col <= maxCol; col++)
+                {
+                    float dx = anchor.x + (col + 0.5f) * cellSize - center.x;
+                    if (dx * dx + dy * dy > radiusSq) continue;
+                    if (!Ensure(row, col, out int index)) continue;
+                    if (probability[index] == S.MinProbability) continue;
+                    probability[index] = S.MinProbability;
+                    changed?.Add(CellIndex.Pack(row, col));
+                }
+            }
+        }
+
+        /// <summary>The last scan added is not counted towards the submap's scans (one taken from where the robot already stood).</summary>
+        internal void UncountLastScan()
+        {
+            if (ScanCount > 0) ScanCount--;
+        }
+
         /// <summary>A certain obstacle (a bump): the cell goes to the maximum probability.</summary>
         public void SetCertain(Vector2 point, List<long> changed)
         {

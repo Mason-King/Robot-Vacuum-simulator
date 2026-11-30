@@ -30,6 +30,30 @@ namespace RobotVacuum.Sim.Control
         /// <summary>Debug: algorithm decisions, planner warnings and the finishing report go to the Console.</summary>
         public bool logAlgorithmDecisions;
 
+        /// <summary>Lidar scans per simulated second.</summary>
+        public float lidarScanRateHz;
+
+        /// <summary>The sensor error sizes at noise scale 1 (SLAM only; × <see cref="noiseScale"/>).</summary>
+        public Sensors.SensorNoise noise;
+
+        /// <summary>Head home when the charge is down to this many times the trip home's cost (plus a fixed extra).</summary>
+        public float homeReserveFactor;
+
+        /// <summary>A goal is Blocked after this long without progress, sim seconds.</summary>
+        public float blockedTimeoutSeconds;
+
+        /// <summary>One blockage episode holds the robot still for at most this long in all, sim seconds.</summary>
+        public float blockageMaxHoldSeconds;
+
+        /// <summary>Planned paths keep the body this far beyond its radius from anything believed impassable, metres.</summary>
+        public float clearanceMarginMeters;
+
+        /// <summary>SLAM loop closure: finished submaps searched within this distance, metres.</summary>
+        public float loopClosureSearchMeters;
+
+        /// <summary>SLAM loop closure: a match is accepted only at this score or better (0–1).</summary>
+        public float loopClosureMinScore;
+
         /// <summary>The noise scale a Normal run carries: a constant, never the user's setting.</summary>
         public const float NormalNoiseScale = 0f;
 
@@ -44,6 +68,14 @@ namespace RobotVacuum.Sim.Control
             floorSensorEnabled = true,
             correctionQuality = PoseCorrectionQuality.Balanced,
             loopClosure = true,
+            lidarScanRateHz = ControllerConstants.LidarScanRateHz,
+            noise = Sensors.SensorNoise.Default,
+            homeReserveFactor = ControllerConstants.HomeReserveFactor,
+            blockedTimeoutSeconds = ControllerConstants.BlockedTimeoutSeconds,
+            blockageMaxHoldSeconds = ControllerConstants.BoxedInMaxHoldSeconds,
+            clearanceMarginMeters = ControllerConstants.ClearanceMarginMeters,
+            loopClosureSearchMeters = GlobalSlamConstants.MaxSearchDistanceMeters,
+            loopClosureMinScore = GlobalSlamConstants.MinScore,
         };
 
         /// <summary>From already-resolved settings. The noise scale is read only when SLAM is on.</summary>
@@ -63,6 +95,23 @@ namespace RobotVacuum.Sim.Control
                 correctionQuality = resolved.slamCorrectionQuality,
                 loopClosure = resolved.slamLoopClosure,
                 logAlgorithmDecisions = resolved.logAlgorithmDecisions,
+                lidarScanRateHz = resolved.lidarScanRateHz,
+                noise = new Sensors.SensorNoise
+                {
+                    lidarRangeSigmaMeters = resolved.lidarRangeErrorMeters,
+                    lidarRangeSigmaFraction = resolved.lidarRangeErrorFraction,
+                    lidarBearingSigmaDegrees = resolved.lidarBearingErrorDegrees,
+                    lidarMissChanceAtOneMeter = resolved.lidarMissChanceAtOneMeter,
+                    lidarMissChancePerMeter = resolved.lidarMissChancePerMeter,
+                    odometryDistanceSigmaFraction = resolved.odometryDistanceErrorFraction,
+                    odometryHeadingSigmaFraction = resolved.odometryHeadingErrorFraction,
+                },
+                homeReserveFactor = resolved.homeReserveFactor,
+                blockedTimeoutSeconds = resolved.blockedTimeoutSeconds,
+                blockageMaxHoldSeconds = resolved.blockageMaxHoldSeconds,
+                clearanceMarginMeters = resolved.clearanceMarginMeters,
+                loopClosureSearchMeters = resolved.loopClosureSearchMeters,
+                loopClosureMinScore = resolved.loopClosureMinScore,
             };
         }
     }

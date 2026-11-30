@@ -13,7 +13,7 @@ namespace RobotVacuum.Sim
     /// only writer to the Internal Model. Every physics step, in this order:
     ///
     ///   1. sense      the sensors measure the world from the TRUE pose (they are physical)
-    ///   2. pose       the believed pose: Normal = the true pose; SLAM = dead reckoning from noisy wheel odometry,
+    ///   2. pose       the believed pose: Normal = dead reckoning from exact wheel odometry and floor tracking; SLAM = dead reckoning from noisy wheel odometry,
     ///                 then fitted by local SLAM to the current submap (which then takes the scan)
     ///   3. observe    readings become per-cell observations, placed using the BELIEVED pose
     ///   4. believe    observations are applied to the Internal Model (assigned in Normal; from the submaps in SLAM)
@@ -107,6 +107,10 @@ namespace RobotVacuum.Sim
         bool watchPending;
         float lastFullCheck = float.NegativeInfinity;
         float nextFallbackCheck;
+        // A fallback check found the way still closed and forgot the watched cells still blocked (the map is not trusted
+        // where nothing changed): when to check again (negative: not pending), and how many cells were forgotten.
+        float forgetRecheckAt = -1f;
+        int forgottenCells;
         // No way home with the usual clearance: one try along a path planned with less clearance (the belief map's
         // cells make a sitting cat look wider than it is), driven with this planner.
         PathPlanner squeezePlanner;
@@ -212,16 +216,16 @@ namespace RobotVacuum.Sim
         /// <summary>
         /// Distance between the believed and the true position, metres, both taken at the same physics step (odometry
         /// reports a step after it happens, so comparing with the body's current position would count that one-step
-        /// lag as drift). Always 0 in Normal (no pose estimation).
+        /// lag as drift). In Normal the pose is worked out from exact sensors, so this stays near 0 (float rounding).
         /// </summary>
-        public float DriftMeters => settings.slam ? Vector2.Distance(believedPose.position, trueAtBelief.position) : 0f;
+        public float DriftMeters => Vector2.Distance(believedPose.position, trueAtBelief.position);
 
-        /// <summary>Difference between the believed and the true heading, degrees (0–180), at the same step. Always 0 in Normal.</summary>
-        public float DriftHeadingDegrees => settings.slam ? Mathf.Abs(Mathf.DeltaAngle(believedPose.heading, trueAtBelief.heading)) : 0f;
+        /// <summary>Difference between the believed and the true heading, degrees (0–180), at the same step.</summary>
+        public float DriftHeadingDegrees => Mathf.Abs(Mathf.DeltaAngle(believedPose.heading, trueAtBelief.heading));
 
         /// <summary>
         /// The true pose at the step the believed pose was computed (world frame), paired with <see cref="BelievedPose"/>
-        /// so a recorder can split the drift into its direction (reporting only). Equals the believed pose in Normal.
+        /// so a recorder can split the drift into its direction (reporting only).
         /// </summary>
         public RobotPose TrueAtBelief => trueAtBelief;
 
@@ -231,8 +235,8 @@ namespace RobotVacuum.Sim
         /// <summary>SLAM only: global SLAM, i.e. loop closure (null in a Normal run, or when it is switched off).</summary>
         public GlobalSlam SlamLoopClosure => globalSlam;
 
-        /// <summary>SLAM only: the believed pose's error over the run so far, step by step (reporting only).</summary>
-        public DriftStats Drift => settings.slam ? drift : null;
+        /// <summary>The believed pose's error over the run so far, step by step (reporting only; Normal and SLAM).</summary>
+        public DriftStats Drift => drift;
 
         /// <summary>Real milliseconds spent per simulated second on each part of the step (performance read-outs; reporting only). In SLAM, pose includes adding scans to the submaps.</summary>
         public float SensingMsPerSimSecond => simTime > 0f ? (float)(msSensing / simTime) : 0f;
@@ -332,6 +336,7 @@ namespace RobotVacuum.Sim
             boxedGoingToLook = false;
             finishEpisodeStart = homeEpisodeStart = -1f;
             watchPending = false;
+            forgetRecheckAt = -1f;
             BlockageEvents = 0;
             EndedByBlockage = false;
             BlockageLeftSquareMeters = 0f;
@@ -352,13 +357,16 @@ namespace RobotVacuum.Sim
 
             writer = new InternalModelWriter(new InternalModelGrid(anchor, cellSize));
             view = new InternalModelView(writer);
-            planner = new PathPlanner(view, robot.Radius + ControllerConstants.ClearanceMarginMeters);
+            planner = new PathPlanner(view, robot.Radius + settings.clearanceMarginMeters);
             driver.Planner = ControllerConstants.PlanPaths ? planner : null;
+            driver.BlockedTimeoutSeconds = settings.blockedTimeoutSeconds;
             map = new BeliefMapAdapter(view, planner);
             blockage = new BlockageCheck(view, map);
 
             localSlam = settings.slam ? new LocalSlam(anchor, cellSize, settings.correctionQuality, settings.noiseScale) : null;
-            globalSlam = settings.slam && settings.loopClosure ? new GlobalSlam(localSlam) : null;
+            globalSlam = settings.slam && settings.loopClosure
+                ? new GlobalSlam(localSlam, settings.loopClosureSearchMeters, settings.loopClosureMinScore)
+                : null;
             observations = new ObservationMapper(writer, settings.slam, localSlam, globalSlam);
             view.SetExploredSource(settings.slam ? observations.IsDrawn : (System.Func<int, int, bool>)null);
             msSensing = msPose = msMapping = msLoopClosure = msControl = msAlgorithm = 0;
@@ -374,7 +382,7 @@ namespace RobotVacuum.Sim
             sensors.Clear();
             sensors.Add(new WhiskerSensor());
             lidar = new LidarSensor(settings.lidarEnabled, settings.lidarRangeMeters, settings.lidarHalfAngleDegrees,
-                settings.lidarRayCount, cellSize);
+                settings.lidarRayCount, cellSize, settings.lidarScanRateHz, settings.noise);
             sensors.Add(lidar);
             sensors.Add(new FloorSensor(settings.floorSensorEnabled));
 
@@ -383,6 +391,7 @@ namespace RobotVacuum.Sim
             trueAtBelief = believedPose;
             dockPosition = believedPose.position;
             odometry.Reset(believedPose.position, believedPose.heading);
+            exactPose = ExactPose.From(believedPose);
             view.SetBelievedPose(believedPose);
 
             // SLAM: start with a full spin in place at the dock, mapping from the one pose known exactly.
@@ -530,7 +539,8 @@ namespace RobotVacuum.Sim
             System.Array.Clear(lagParts, 0, lagParts.Length);
             lagParts[(int)LagLog.Part.Sensing] = stopwatch.Elapsed.TotalMilliseconds;
 
-            // 2. Pose. Normal: the believed pose IS the true pose (no odometry, no noise read).
+            // 2. Pose. Normal: dead reckoning from exact wheel odometry and the floor tracker (sideways too); the true
+            //    pose is read only to measure drift.
             //    SLAM: dead reckoning, then local SLAM fits the scan to the current submap and (after the motion
             //    filter) adds it to the submaps; that time counts as pose.
             stopwatch.Restart();
@@ -540,7 +550,12 @@ namespace RobotVacuum.Sim
             if (settings.slam)
             {
                 slamLocalPose = DeadReckon(slamLocalPose, out _, out odometryTurn);
+                localSlam.Watching = WaitingForBlockage; // holding to watch a blocker: scans more often (LocalSlam.Watching)
                 slamLocalPose = localSlam.Track(frame, slamLocalPose, simTime);
+                // The floor under the body is certainly free: into SLAM's active submaps too, so the next scan doesn't
+                // put back a blocker that has left (well inside only: LocalSlamConstants.FootprintFreeInsetCells in from the edge).
+                localSlam.MarkFootprintFree(slamLocalPose,
+                    robot.Shape.halfWidth - LocalSlamConstants.FootprintFreeInsetCells * writer.Grid.CellSizeMeters);
                 stepMs += stopwatch.Elapsed.TotalMilliseconds;
                 msPose += stopwatch.Elapsed.TotalMilliseconds;
                 lagParts[(int)LagLog.Part.Track] = stopwatch.Elapsed.TotalMilliseconds;
@@ -561,7 +576,7 @@ namespace RobotVacuum.Sim
             }
             else
             {
-                believedPose = trueAtBelief;
+                believedPose = TrackExact();
                 stepMs += stopwatch.Elapsed.TotalMilliseconds;
                 msPose += stopwatch.Elapsed.TotalMilliseconds;
                 lagParts[(int)LagLog.Part.Track] = stopwatch.Elapsed.TotalMilliseconds;
@@ -580,7 +595,7 @@ namespace RobotVacuum.Sim
             lagParts[(int)LagLog.Part.Mapping] = stopwatch.Elapsed.TotalMilliseconds - redrawMs;
 
             if (stepMs > msLongestPerceptionStep) msLongestPerceptionStep = (float)stepMs;
-            if (settings.slam) drift.Add(believedPose, trueAtBelief);
+            drift.Add(believedPose, trueAtBelief);
 
             // 5 - 7. Goal, decide, command.
             double algorithmMsBefore = msAlgorithm;
@@ -818,7 +833,7 @@ namespace RobotVacuum.Sim
             float seconds = length / Mathf.Max(0.05f, robot.DriveSpeedMetersPerSecond) + turning / Mathf.Max(1f, robot.TurnSpeedDegreesPerSecond);
             float cost = (length * battery.DistanceEnergyPerMeter + turning * battery.TurnEnergyPerDegree) * ControllerConstants.HomeFloorMargin
                          + seconds * battery.OperatingEnergyPerSecond;
-            float reserve = cost * ControllerConstants.HomeReserveFactor + ControllerConstants.HomeReserveExtra;
+            float reserve = cost * settings.homeReserveFactor + ControllerConstants.HomeReserveExtra;
             if (charge <= reserve)
             {
                 StartHoming(Homing.LowBattery);
@@ -925,12 +940,12 @@ namespace RobotVacuum.Sim
                 if (homeward)
                 {
                     homeEpisodeStart = simTime;
-                    homeHoldLeft = ControllerConstants.BoxedInMaxHoldSeconds;
+                    homeHoldLeft = settings.blockageMaxHoldSeconds;
                 }
                 else
                 {
                     finishEpisodeStart = simTime;
-                    finishHoldLeft = ControllerConstants.BoxedInMaxHoldSeconds;
+                    finishHoldLeft = settings.blockageMaxHoldSeconds;
                 }
             }
 
@@ -942,9 +957,9 @@ namespace RobotVacuum.Sim
                 float cellArea = analysis.IsEmpty ? 0f : analysis.CellSize * analysis.CellSize;
                 BlockageLeftSquareMeters = boxed ? cutOff * cellArea : 0f;
                 BlockageReason = homeward
-                    ? $"Unresolvable blockage: no way to the dock at {simTime:F0} s after holding {ControllerConstants.BoxedInMaxHoldSeconds:F0} s."
+                    ? $"Unresolvable blockage: no way to the dock at {simTime:F0} s after holding {settings.blockageMaxHoldSeconds:F0} s."
                     : $"Unresolvable blockage: {(blockage.LastByBlockage ? "the way was still blocked" : "floor was still cut off")} at {simTime:F0} s " +
-                      $"after holding {ControllerConstants.BoxedInMaxHoldSeconds:F0} s; about {BlockageLeftSquareMeters:F2} m² left uncleaned.";
+                      $"after holding {settings.blockageMaxHoldSeconds:F0} s; about {BlockageLeftSquareMeters:F2} m² left uncleaned.";
                 Debug.LogWarning(BlockageReason, this);
                 return false;
             }
@@ -986,6 +1001,7 @@ namespace RobotVacuum.Sim
             watchPending = false;
             lastFullCheck = simTime; // the check that started the hold just ran
             nextFallbackCheck = simTime + ControllerConstants.BoxedInFallbackPollSeconds;
+            forgetRecheckAt = -1f;
         }
 
         /// <summary>
@@ -993,21 +1009,42 @@ namespace RobotVacuum.Sim
         /// live map; when one has cleared, the full check runs (at most once per BoxedInCheckSpacingSeconds), and also
         /// every BoxedInFallbackPollSeconds whatever they show. A check that finds the way still closed takes the watched
         /// cells as they are now, so only a new change triggers the next one.
+        ///
+        /// A fallback check that finds the way still closed also stops trusting the map there: the watched cells still
+        /// blocked are forgotten (written back to passable) and the way is checked again BoxedInForgetRecheckSeconds
+        /// later. A blocker still there is back on the map by then (the lidar sees it), and the hold goes on; one that
+        /// left where the sensors could not see it clear no longer holds the robot, which drives to find out (and holds
+        /// again with the episode's time left if it meets it). claude/Boxed_In_Improvements_Design.md, section 10.
         /// </summary>
         bool HoldCanEnd()
         {
             if (!watchPending && blockage.WatchedCellCleared()) watchPending = true;
             bool triggered = watchPending && simTime >= lastFullCheck + ControllerConstants.BoxedInCheckSpacingSeconds;
             bool fallback = simTime >= nextFallbackCheck;
-            if (!triggered && !fallback) return false;
+            bool recheck = forgetRecheckAt >= 0f && simTime >= forgetRecheckAt;
+            if (!triggered && !fallback && !recheck) return false;
 
             watchPending = false;
             lastFullCheck = simTime;
             if (fallback) nextFallbackCheck = simTime + ControllerConstants.BoxedInFallbackPollSeconds;
+            if (recheck) forgetRecheckAt = -1f;
             if (WayOpen())
             {
-                Debug.Log($"The way is open again at {simTime:F0} s: ending the hold after {simTime - holdStarted:F0} s.", this);
+                Debug.Log(recheck
+                    ? $"The way is open at {simTime:F0} s with {forgottenCells} unconfirmed blocked cells taken as clear: ending the hold after {simTime - holdStarted:F0} s to go and look."
+                    : $"The way is open again at {simTime:F0} s: ending the hold after {simTime - holdStarted:F0} s.", this);
                 return true;
+            }
+            if (fallback && !recheck)
+            {
+                int forgotten = blockage.ForgetWatched(writer);
+                if (forgotten > 0)
+                {
+                    forgottenCells = forgotten;
+                    forgetRecheckAt = simTime + ControllerConstants.BoxedInForgetRecheckSeconds;
+                    Debug.Log($"[Blockage check {simTime:F0} s] the way is still closed at the {ControllerConstants.BoxedInFallbackPollSeconds:F0} s check: " +
+                              $"{forgotten} watched cells still blocked are taken as clear; checking again in {ControllerConstants.BoxedInForgetRecheckSeconds:F0} s.", this);
+                }
             }
             blockage.RefreshWatched();
             return false;
@@ -1049,6 +1086,20 @@ namespace RobotVacuum.Sim
             if (status != GoalStatus.Reached && status != GoalStatus.Blocked && status != GoalStatus.Unreachable) return;
             boxedGoingToLook = false;
             driver.Reset();
+
+            // The trip to look didn't get there: don't trust "the way is open". The map check can say the way is open
+            // while the planner can't find a path from where the robot is wedged; trusting it re-planned home (or asked
+            // the algorithm), failed, and came straight back here every step with no hold time used, so nothing ever
+            // ended it (Enclosed Test run 3811a369, 223–299 s). Holding instead uses up the episode's hold time, and the
+            // hold's own checks still end it as soon as the way is open, so the loop is bounded by
+            // blockageMaxHoldSeconds.
+            if (status != GoalStatus.Reached)
+            {
+                Debug.Log($"[Blockage check {simTime:F0} s] couldn't reach the lookout ({status}): holding here while watching.", this);
+                StartHold();
+                return;
+            }
+
             if (WayOpen())
             {
                 Debug.Log(boxedResumeHome
@@ -1206,6 +1257,7 @@ namespace RobotVacuum.Sim
             boxedGoingToLook = false;
             finishEpisodeStart = homeEpisodeStart = -1f;
             watchPending = false;
+            forgetRecheckAt = -1f;
             EndedByBlockage = false;
             BlockageLeftSquareMeters = 0f;
             BlockageReason = null;
@@ -1250,7 +1302,7 @@ namespace RobotVacuum.Sim
         {
             if (view == null || robot == null) return;
             if (planner != null) plannerMsCarried += planner.Milliseconds;
-            planner = new PathPlanner(view, robot.Radius + ControllerConstants.ClearanceMarginMeters);
+            planner = new PathPlanner(view, robot.Radius + settings.clearanceMarginMeters);
             driver.Planner = ControllerConstants.PlanPaths ? planner : null;
             map = new BeliefMapAdapter(view, planner);
             squeezePlanner = null;
@@ -1263,12 +1315,56 @@ namespace RobotVacuum.Sim
             var floor = levelRenderer != null ? levelRenderer.FloorTypeAtWorld(truth.position) : null;
             float ease = floor != null ? floor.speedMultiplier : 1f;
 
-            odometry.Measure(truth.position, truth.heading, ease, slam: true, settings.noiseScale, random,
+            odometry.Measure(truth.position, truth.heading, ease, slam: true, settings.noiseScale, settings.noise, random,
                 out forward, out turn);
 
             float heading = from.heading + turn;
             Vector2 position = from.position + RobotPose.DirectionOf(from.heading + turn * 0.5f) * forward;
             return new RobotPose(position, Mathf.DeltaAngle(0f, heading)); // keep the heading in (-180, 180]
+        }
+
+        /// <summary>
+        /// Normal only: the believed pose moved by this step's exact wheel odometry and floor tracking. The sum is kept
+        /// in double (<see cref="exactPose"/>) so rounding doesn't build up over long runs; the truth reaches the pose
+        /// only through these readings.
+        /// </summary>
+        RobotPose TrackExact()
+        {
+            var truth = TruePose();
+            odometry.MeasureExact(truth.position, truth.heading, out double forward, out double sideways, out double turn);
+            exactPose = ExactStep(exactPose, forward, sideways, turn);
+            return exactPose.ToPose();
+        }
+
+        /// <summary>Normal's believed pose in double precision (x, y metres; heading degrees, wrapped to (-180, 180]).</summary>
+        internal struct ExactPose
+        {
+            public double x, y, heading;
+
+            public ExactPose(double x, double y, double heading)
+            {
+                this.x = x;
+                this.y = y;
+                this.heading = heading;
+            }
+
+            public static ExactPose From(RobotPose pose) =>
+                new ExactPose(pose.position.x, pose.position.y, OdometrySensor.WrapDegrees(pose.heading));
+
+            public RobotPose ToPose() => new RobotPose(new Vector2((float)x, (float)y), (float)heading);
+        }
+
+        ExactPose exactPose;
+
+        /// <summary>One step of Normal's dead reckoning: forward and sideways (left positive) along the mid-turn heading, then the turn.</summary>
+        internal static ExactPose ExactStep(ExactPose from, double forward, double sideways, double turn)
+        {
+            double radians = (from.heading + turn * 0.5) * (System.Math.PI / 180.0);
+            double ax = -System.Math.Sin(radians), ay = System.Math.Cos(radians);
+            return new ExactPose(
+                from.x + ax * forward - ay * sideways,
+                from.y + ay * forward + ax * sideways,
+                OdometrySensor.WrapDegrees(from.heading + turn));
         }
 
         RobotPose TruePose() => body != null

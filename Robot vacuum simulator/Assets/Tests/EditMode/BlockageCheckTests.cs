@@ -1,3 +1,4 @@
+using System.Collections.Generic;
 using NUnit.Framework;
 using RobotVacuum.AlgorithmApi;
 using RobotVacuum.Sim.Control;
@@ -297,6 +298,86 @@ namespace RobotVacuum.Tests
             SampleEvery10s(0f, 40f);
             Assert.IsFalse(BoxedIn(60f, -1f, out _));
             Assert.IsNull(check.HeldFloorReachable(analysis, RobotAt));
+        }
+
+        // ---- Forgetting watched cells nothing has changed (section 10) ------------------------------------------------
+
+        /// <summary>The cat sat down in the doorway at 45 s; the check at 60 s found the other room cut off.</summary>
+        void CatInDoorwayCheckedAt60()
+        {
+            SampleEvery10s(0f, 40f);
+            writer.Clock = 45f;
+            BlockDoorway();
+            SampleAt(50f);
+            Assert.IsTrue(BoxedIn(60f, -1f, out _), check.LastLine);
+        }
+
+        [Test]
+        public void ForgetWatched_OpensAStaleBlock()
+        {
+            // The cat left where the lidar could not see it go: the map still shows it.
+            CatInDoorwayCheckedAt60();
+            Assert.AreEqual(false, check.HeldFloorReachable(analysis, RobotAt));
+
+            Assert.Greater(check.ForgetWatched(writer), 0);
+            Assert.AreEqual(true, check.HeldFloorReachable(analysis, RobotAt), "with the stale cells forgotten, the room can be reached");
+            Assert.AreEqual(0, check.ForgetWatched(writer), "nothing left to forget");
+        }
+
+        [Test]
+        public void ForgetWatched_LeavesPermanentCells()
+        {
+            CatInDoorwayCheckedAt60();
+            Assert.Greater(check.Watched.Count, 0);
+            var (row, col) = check.Watched[0];
+            writer.MarkPermanent(row, col); // a preloaded wall is never written back
+            int blocked = 0;
+            foreach (var (r, c) in check.Watched) if (view.IsBlocked(r, c)) blocked++;
+
+            // Every watched cell but the permanent one is forgotten, and also the blocker's cells beside them that the
+            // robot's centre never reached (against the door frame), so the count is at least that.
+            Assert.GreaterOrEqual(check.ForgetWatched(writer), blocked - 1);
+            Assert.IsTrue(view.IsBlocked(row, col), "the permanent cell stays blocked");
+            foreach (var (r, c) in check.Watched)
+                if (r != row || c != col) Assert.IsFalse(view.IsBlocked(r, c), $"watched cell ({r}, {c}) forgotten");
+        }
+
+        [Test]
+        public void ForgetWatched_ClearsTheBlockersEdge_ButNotTheWalls()
+        {
+            // Walls from the start, never seen free: never forgotten, even right beside the watched cells.
+            CatInDoorwayCheckedAt60();
+            var wallCells = new List<(int row, int col)>();
+            foreach (var at in new[] { new Vector2(0.01f, -0.6f), new Vector2(0.01f, 0.6f), new Vector2(0.01f, -0.38f), new Vector2(0.01f, 0.38f) })
+            {
+                Assert.IsTrue(view.TryWorldToCell(at, out var cell));
+                Assert.IsTrue(view.IsBlocked(cell.row, cell.col), $"wall at {at}");
+                wallCells.Add((cell.row, cell.col));
+            }
+
+            Assert.Greater(check.ForgetWatched(writer), 0);
+
+            foreach (var (r, c) in wallCells) Assert.IsTrue(view.IsBlocked(r, c), $"wall cell ({r}, {c}) stays");
+            // The whole doorway is open again: no blocked cell left between the wall ends.
+            for (float y = -0.275f; y <= 0.28f; y += 0.05f)      // cell centres: the wall ends are at ±0.30
+                for (float x = -0.125f; x <= 0.13f; x += 0.05f)
+                {
+                    Assert.IsTrue(view.TryWorldToCell(new Vector2(x, y), out var cell));
+                    Assert.IsFalse(view.IsBlocked(cell.row, cell.col), $"doorway cell at ({x:F2}, {y:F2}) forgotten");
+                }
+        }
+
+        [Test]
+        public void ForgetWatched_CatStillThere_IsBlockedAgainByTheNextScan()
+        {
+            CatInDoorwayCheckedAt60();
+
+            check.ForgetWatched(writer);
+            writer.Clock = 90.1f;
+            BlockDoorway(); // the next lidar scan hits the cat again
+            Assert.AreEqual(false, check.HeldFloorReachable(analysis, RobotAt), "still sealed: the hold goes on");
+            Assert.IsTrue(view.TryWorldToCell(Vector2.zero, out var door));
+            Assert.IsFalse(view.Flickers(door.row, door.col), "one forget and one re-block is not flicker");
         }
 
         // ---- 4. Watched cells ---------------------------------------------------------------------------------------
