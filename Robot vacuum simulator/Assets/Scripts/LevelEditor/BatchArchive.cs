@@ -46,6 +46,25 @@ namespace RobotVacuum.LevelEditor
         /// <summary>Per floor type, aligned with <see cref="BatchResult.floorNames"/>. Empty when not recorded.</summary>
         public List<float> floorCoverage = new List<float>();
 
+        /// <summary>What kind of failure <see cref="failure"/> was (2.11), as <see cref="RunReport.failureKind"/>. Empty in older batch files.</summary>
+        public string failureKind;
+
+        // The sensing setup the trial ran with (see RunReport): part of the condition the statistical report groups
+        // runs by. Kept per trial, not per batch, since an imported campaign can mix setups. Older batch files lack
+        // them and read as "sensing not recorded".
+        public bool conditionsRecorded;
+        public bool slam;
+        public float noiseScale;
+        public bool lidarEnabled;
+        public float lidarRangeMeters;
+        public float lidarHalfAngleDegrees;
+        public int lidarRayCount;
+        public bool floorSensorEnabled;
+
+        /// <summary>Changes made part-way through the trial; the report leaves such runs out of like-for-like tests.</summary>
+        public List<RunAlgorithmSwitch> algorithmSwitches = new List<RunAlgorithmSwitch>();
+        public List<ParameterEvent> parameterEvents = new List<ParameterEvent>();
+
         public static BatchTrial From(RunReport run) => new BatchTrial
         {
             runId = run.id,
@@ -73,6 +92,17 @@ namespace RobotVacuum.LevelEditor
             roomDistance = new List<float>(run.roomDistance),
             roomVisits = new List<int>(run.roomVisits),
             floorCoverage = new List<float>(run.floorCoverage ?? new List<float>()),
+            failureKind = run.failureKind,
+            conditionsRecorded = run.conditionsRecorded,
+            slam = run.slam,
+            noiseScale = run.noiseScale,
+            lidarEnabled = run.lidarEnabled,
+            lidarRangeMeters = run.lidarRangeMeters,
+            lidarHalfAngleDegrees = run.lidarHalfAngleDegrees,
+            lidarRayCount = run.lidarRayCount,
+            floorSensorEnabled = run.floorSensorEnabled,
+            algorithmSwitches = new List<RunAlgorithmSwitch>(run.algorithmSwitches ?? new List<RunAlgorithmSwitch>()),
+            parameterEvents = new List<ParameterEvent>(run.parameterEvents ?? new List<ParameterEvent>()),
         };
     }
 
@@ -124,7 +154,8 @@ namespace RobotVacuum.LevelEditor
     [Serializable]
     public sealed class BatchResult
     {
-        public int version = 1;
+        /// <summary>2: trials carry their failure kind, sensing setup and mid-run changes. Version 1 files read with those empty.</summary>
+        public int version = 2;
         public string batchId;
         public string levelName;
         public string levelPath;
@@ -239,6 +270,17 @@ namespace RobotVacuum.LevelEditor
                     roomVisits = t.roomVisits,
                     floorNames = t.floorCoverage.Count == floorNames.Count ? floorNames : new List<string>(),
                     floorCoverage = t.floorCoverage.Count == floorNames.Count ? t.floorCoverage : new List<float>(),
+                    failureKind = t.failureKind,
+                    conditionsRecorded = t.conditionsRecorded,
+                    slam = t.slam,
+                    noiseScale = t.noiseScale,
+                    lidarEnabled = t.lidarEnabled,
+                    lidarRangeMeters = t.lidarRangeMeters,
+                    lidarHalfAngleDegrees = t.lidarHalfAngleDegrees,
+                    lidarRayCount = t.lidarRayCount,
+                    floorSensorEnabled = t.floorSensorEnabled,
+                    algorithmSwitches = t.algorithmSwitches ?? new List<RunAlgorithmSwitch>(),
+                    parameterEvents = t.parameterEvents ?? new List<ParameterEvent>(),
                 });
             }
             return reports;
