@@ -22,6 +22,23 @@ namespace RobotVacuum.Level
 
         public static void ClearAll() => cleaningEffort.Clear();
 
+        /// <summary>One adjustment, as saved with a run.</summary>
+        [System.Serializable]
+        public class Entry
+        {
+            public string floor;
+            public float effort;
+        }
+
+        /// <summary>Every adjustment in force, sorted by covering name (recorded in a run's config.json).</summary>
+        public static List<Entry> InForce()
+        {
+            var list = new List<Entry>();
+            foreach (var pair in cleaningEffort) list.Add(new Entry { floor = pair.Key, effort = pair.Value });
+            list.Sort((a, b) => string.CompareOrdinal(a.floor, b.floor));
+            return list;
+        }
+
         /// <summary>The cleaning effort in force for <paramref name="floor"/>: the adjustment if there is one.</summary>
         public static float CleaningEffort(FloorType floor)
         {

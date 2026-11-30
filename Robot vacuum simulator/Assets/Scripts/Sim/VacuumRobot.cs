@@ -571,8 +571,36 @@ namespace RobotVacuum.Sim
         {
             if (!Application.isPlaying) return;
 
-            collided = true;
-            collisionPoint = collision.contactCount > 0 ? collision.GetContact(0).point : (Vector2)collision.transform.position;
+            // Unity doesn't fix the order of collisions that begin in one step, nor of the contact points within one
+            // collision, so the point reported is chosen by a rule (HitsFirst) over every point, not by which came last.
+            Vector2 origin = body != null ? body.position : (Vector2)transform.position;
+            Vector2 forward = Forward;
+            if (collision.contactCount == 0)
+            {
+                Vector2 point = collision.transform.position;
+                if (!collided || HitsFirst(point, collisionPoint, origin, forward)) collisionPoint = point;
+                collided = true;
+                return;
+            }
+            for (int i = 0; i < collision.contactCount; i++)
+            {
+                Vector2 point = collision.GetContact(i).point;
+                if (!collided || HitsFirst(point, collisionPoint, origin, forward)) collisionPoint = point;
+                collided = true;
+            }
+        }
+
+        /// <summary>
+        /// Of two contact points, whether <paramref name="candidate"/> is the one to report: the more head-on (further
+        /// along <paramref name="forward"/> from <paramref name="origin"/>, where the bumper meets things), then the
+        /// lower x, then the lower y. A strict order, so the point kept is the same whatever order collisions arrive in.
+        /// </summary>
+        internal static bool HitsFirst(Vector2 candidate, Vector2 current, Vector2 origin, Vector2 forward)
+        {
+            float ahead = Vector2.Dot(candidate - origin, forward), currentAhead = Vector2.Dot(current - origin, forward);
+            if (ahead != currentAhead) return ahead > currentAhead;
+            if (candidate.x != current.x) return candidate.x < current.x;
+            return candidate.y < current.y;
         }
 
         /// <summary>Drops the robot back on the level's spawn point, clears its odometer, and tells the controller to start its run again.</summary>

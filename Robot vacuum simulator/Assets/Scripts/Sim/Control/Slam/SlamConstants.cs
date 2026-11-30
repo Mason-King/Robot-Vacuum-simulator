@@ -76,6 +76,24 @@ namespace RobotVacuum.Sim.Control
         public const float MotionFilterDegrees = 1f;
         public const float MotionFilterSeconds = 5f;
 
+        /// <summary>
+        /// While the robot holds still watching a blocker (a cat in the way), a scan is added at least this often
+        /// (at most 5 a second), instead of every <see cref="MotionFilterSeconds"/>. A cell a cat sat on for a while
+        /// reaches <see cref="MaxProbability"/> and takes about 55 clear scans to read free again: about 275 s at one
+        /// scan per 5 s, longer than the hold, so the blocker stayed on the map after it left. At 5 a second it is about
+        /// 11 s, and a blocker still there is back in about 3 s. Scans added from where the robot already stood are not
+        /// counted towards <see cref="ScansPerSubmap"/> (they add no new area), so a hold starts no extra submaps.
+        /// </summary>
+        public const float WatchingInsertSeconds = 0.2f;
+
+        /// <summary>
+        /// The floor under the robot is entered into the submaps as certainly free, in from the body's edge by this many
+        /// cells. Two, not the footprint's one: SLAM's own map is written, so a believed pose a few cm off next to a wall
+        /// must not erase the wall the matcher fits to (local drift p99 is about 5-7 cm; two cells in, the body is about
+        /// 7 cm across from its centre at the default size, so a wall cell is reached only past about 10 cm of error).
+        /// </summary>
+        public const int FootprintFreeInsetCells = 2;
+
         // ---- Scan matching (Cartographer ceres_scan_matcher) ----
 
         /// <summary>
@@ -128,7 +146,7 @@ namespace RobotVacuum.Sim.Control
         /// <summary>... the nearest few finished submaps ...</summary>
         public const int MaxSubmapsPerSearch = 3;
 
-        /// <summary>... whose scans were taken (on average) within this distance of the robot.</summary>
+        /// <summary>... whose scans were taken (on average) within this distance of the robot. The run setting's default (Configuration > Advanced > SLAM).</summary>
         public const float MaxSearchDistanceMeters = 2.5f;
 
         /// <summary>
@@ -141,7 +159,7 @@ namespace RobotVacuum.Sim.Control
         /// <summary>Depth of the branch-and-bound search: the coarsest level looks at 2^(depth − 1) cells at a time.</summary>
         public const int BranchAndBoundDepth = 5;
 
-        /// <summary>A match is accepted only if the points' mean occupancy probability there is at least this (Cartographer min_score).</summary>
+        /// <summary>A match is accepted only if the points' mean occupancy probability there is at least this (Cartographer min_score). The run setting's default (Configuration > Advanced > SLAM).</summary>
         public const float MinScore = 0.55f;
 
         /// <summary>The accepted match is refined by least squares with these weights (Cartographer's constraint builder: 20, 10, 1).</summary>

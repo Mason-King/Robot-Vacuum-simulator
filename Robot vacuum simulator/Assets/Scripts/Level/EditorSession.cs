@@ -30,6 +30,9 @@ namespace RobotVacuum.LevelEditor
         public const float MaxDoorwayWidth = 3f;
         public const float DefaultDoorwayWidth = 0.9f;
 
+        /// <summary>Least wall left standing between two doorways on the same wall, in metres.</summary>
+        public const float MinWallBetweenDoorways = 0.1f;
+
         /// <summary>Grid steps in metres; the editor offers <see cref="Ui.SnapSteps"/> for the chosen units.</summary>
         public static float[] SnapSteps => Ui.SnapSteps;
 
@@ -668,9 +671,9 @@ namespace RobotVacuum.LevelEditor
             snapped = fittedCenter;
 
             if (TryFindAnyEdge(snapped, Level.DoorwaySnapDistance, out int wallRoom, out int wallEdge, out _) &&
-                Level.HasDoorwayOnWall(wallRoom, wallEdge))
+                Level.DoorwayOverlapsOnWall(wallRoom, wallEdge, snapped, fittedWidth, MinWallBetweenDoorways))
             {
-                Notice?.Invoke("This wall already has a doorway.");
+                Notice?.Invoke("That would overlap another doorway on this wall.");
                 return false;
             }
 
@@ -700,14 +703,15 @@ namespace RobotVacuum.LevelEditor
             if (doorway == null) return;
 
             Vector2 snapped = SnapToNearestWall(point, out int roomA, out int roomB);
+            float width = doorway.width;
             if (roomA >= 0)
             {
-                if (!TryFitDoorwayToWall(roomA, snapped, doorway.width, out Vector2 fittedCenter, out _)) return;
+                if (!TryFitDoorwayToWall(roomA, snapped, doorway.width, out Vector2 fittedCenter, out width)) return;
                 snapped = fittedCenter;
             }
 
             if (TryFindAnyEdge(snapped, Level.DoorwaySnapDistance, out int wallRoom, out int wallEdge, out _) &&
-                Level.HasDoorwayOnWall(wallRoom, wallEdge, index))
+                Level.DoorwayOverlapsOnWall(wallRoom, wallEdge, snapped, width, MinWallBetweenDoorways, index))
                 return;
 
             doorway.center = snapped;
@@ -725,12 +729,24 @@ namespace RobotVacuum.LevelEditor
             var doorway = GetDoorway(index);
             if (doorway == null) return;
 
+            Vector2 previousCenter = doorway.center;
+            float previousWidth = doorway.width;
+
             doorway.width = Mathf.Clamp(width, MinDoorwayWidth, MaxDoorwayWidth);
             if (doorway.roomA >= 0 &&
                 TryFitDoorwayToWall(doorway.roomA, doorway.center, doorway.width, out Vector2 fittedCenter, out float fittedWidth))
             {
                 doorway.center = fittedCenter;
                 doorway.width = fittedWidth;
+            }
+
+            // Widening into a neighbouring doorway on the same wall is refused.
+            if (TryFindAnyEdge(doorway.center, Level.DoorwaySnapDistance, out int wallRoom, out int wallEdge, out _) &&
+                Level.DoorwayOverlapsOnWall(wallRoom, wallEdge, doorway.center, doorway.width, MinWallBetweenDoorways, index))
+            {
+                doorway.center = previousCenter;
+                doorway.width = previousWidth;
+                return;
             }
             NotifyLiveChange();
         }
@@ -772,25 +788,20 @@ namespace RobotVacuum.LevelEditor
                 rotation = Mathf.Repeat(rotation, 360f),
                 blocksVacuum = Obstacle.DefaultBlocks(kind),
             };
-<<<<<<< Updated upstream
             if (kind == ObstacleKind.Counter &&
                 TryFitCounterToWall(obstacle, out Vector2 counterCenter, out float counterRotation))
             {
                 obstacle.center = counterCenter;
                 obstacle.rotation = counterRotation;
             }
-            obstacle.center = SnapObstacleToWall(obstacle, obstacle.center, obstacle.size, obstacle.rotation, obstacle.center);
+            if (kind == ObstacleKind.Stairs)
+                SnapStairsToWall(obstacle, obstacle.center, obstacle.center, out obstacle.center, out obstacle.rotation);
+            else
+                obstacle.center = SnapObstacleToWall(obstacle, obstacle.center, obstacle.size, obstacle.rotation, obstacle.center);
             if (OverlapsWall(obstacle))
             {
                 Notice?.Invoke("Furniture can't overlap a wall.");
                 return;
-=======
-            if (kind == ObstacleKind.Stairs)
-            {
-                SnapStairsToWall(obstacle, obstacle.center, obstacle.center, out center, out rotation);
-                obstacle.center = center;
-                obstacle.rotation = rotation;
->>>>>>> Stashed changes
             }
 
             Edit($"Add {Obstacle.DefaultName(kind)}", () =>
@@ -845,19 +856,18 @@ namespace RobotVacuum.LevelEditor
             var copy = source.Clone();
             copy.name = source.name + " copy";
             copy.center += new Vector2(source.Bounds.width + 0.2f, 0f);
-<<<<<<< Updated upstream
-            copy.center = SnapObstacleToWall(copy, copy.center, copy.size, copy.rotation, copy.center);
-            if (OverlapsWall(copy))
-            {
-                Notice?.Invoke("Furniture can't overlap a wall.");
-                return;
-=======
             if (copy.kind == ObstacleKind.Stairs)
             {
                 SnapStairsToWall(copy, copy.center, copy.center, out Vector2 center, out float rotation);
                 copy.center = center;
                 copy.rotation = rotation;
->>>>>>> Stashed changes
+            }
+            else
+                copy.center = SnapObstacleToWall(copy, copy.center, copy.size, copy.rotation, copy.center);
+            if (OverlapsWall(copy))
+            {
+                Notice?.Invoke("Furniture can't overlap a wall.");
+                return;
             }
 
             Edit($"Duplicate {source.name}", () =>
@@ -917,7 +927,6 @@ namespace RobotVacuum.LevelEditor
             if (obstacle == null) return;
 
             float rotation = obstacle.rotation;
-<<<<<<< Updated upstream
             if (obstacle.kind == ObstacleKind.Counter)
             {
                 var candidate = obstacle.Clone();
@@ -929,15 +938,12 @@ namespace RobotVacuum.LevelEditor
                 }
             }
 
-            center = SnapObstacleToWall(obstacle, center, obstacle.size, rotation, obstacle.center);
-            if (obstacle.center == center && Mathf.Approximately(obstacle.rotation, rotation)) return;
-            if (OverlapsWall(obstacle, center, obstacle.size, rotation)) return;
-=======
             if (obstacle.kind == ObstacleKind.Stairs)
                 SnapStairsToWall(obstacle, center, obstacle.center, out center, out rotation);
-
+            else
+                center = SnapObstacleToWall(obstacle, center, obstacle.size, rotation, obstacle.center);
             if (obstacle.center == center && Mathf.Approximately(obstacle.rotation, rotation)) return;
->>>>>>> Stashed changes
+            if (OverlapsWall(obstacle, center, obstacle.size, rotation)) return;
             obstacle.center = center;
             obstacle.rotation = rotation;
             NotifyLiveChange();
@@ -949,17 +955,15 @@ namespace RobotVacuum.LevelEditor
             if (obstacle == null) return;
 
             size = Vector2.Max(size, Vector2.one * Obstacle.MinSize);
-<<<<<<< Updated upstream
-            if (OverlapsWall(obstacle, obstacle.center, size, obstacle.rotation)) return;
-=======
+            Vector2 center = obstacle.center;
+            float rotation = obstacle.rotation;
             if (obstacle.kind == ObstacleKind.Stairs)
             {
-                SnapStairsToWall(obstacle, obstacle.center, obstacle.center, out Vector2 center, out float rotation, size, obstacle.rotation);
-                obstacle.center = center;
-                obstacle.rotation = rotation;
+                SnapStairsToWall(obstacle, center, center, out center, out rotation, size, rotation);
             }
-
->>>>>>> Stashed changes
+            if (OverlapsWall(obstacle, center, size, rotation)) return;
+            obstacle.center = center;
+            obstacle.rotation = rotation;
             obstacle.size = size;
             NotifyLiveChange();
         }
@@ -970,16 +974,13 @@ namespace RobotVacuum.LevelEditor
             if (obstacle == null) return;
 
             float rotation = Mathf.Repeat(degrees, 360f);
-<<<<<<< Updated upstream
-            if (OverlapsWall(obstacle, obstacle.center, obstacle.size, rotation)) return;
-=======
+            Vector2 center = obstacle.center;
             if (obstacle.kind == ObstacleKind.Stairs)
             {
-                SnapStairsToWall(obstacle, obstacle.center, obstacle.center, out Vector2 center, out rotation, obstacle.size, rotation);
-                obstacle.center = center;
+                SnapStairsToWall(obstacle, center, center, out center, out rotation, obstacle.size, rotation);
             }
-
->>>>>>> Stashed changes
+            if (OverlapsWall(obstacle, center, obstacle.size, rotation)) return;
+            obstacle.center = center;
             obstacle.rotation = rotation;
             NotifyLiveChange();
         }
@@ -991,23 +992,18 @@ namespace RobotVacuum.LevelEditor
             if (obstacle == null) return;
 
             size = Vector2.Max(size, Vector2.one * Obstacle.MinSize);
-<<<<<<< Updated upstream
-            if (OverlapsWall(obstacle, center, size, obstacle.rotation)) return;
-=======
             float rotation = obstacle.rotation;
             if (obstacle.kind == ObstacleKind.Stairs)
             {
                 SnapStairsToWall(obstacle, center, obstacle.center, out center, out rotation, size, obstacle.rotation);
             }
-
->>>>>>> Stashed changes
+            if (OverlapsWall(obstacle, center, size, rotation)) return;
             obstacle.center = center;
             obstacle.rotation = rotation;
             obstacle.size = size;
             NotifyLiveChange();
         }
 
-<<<<<<< Updated upstream
         bool OverlapsWall(Obstacle obstacle) =>
             obstacle != null && OverlapsWall(obstacle, obstacle.center, obstacle.size, obstacle.rotation);
 
@@ -1038,22 +1034,6 @@ namespace RobotVacuum.LevelEditor
             float wallHalfThickness = Level.WallThickness * 0.5f;
             float bestDistance = float.PositiveInfinity;
             Vector2 bestCenter = center;
-=======
-        void SnapStairsToWall(
-            Obstacle stairs, Vector2 center, Vector2 preferredCenter, out Vector2 snappedCenter,
-            out float snappedRotation, Vector2? size = null, float? rotation = null)
-        {
-            snappedCenter = center;
-            snappedRotation = rotation ?? stairs.rotation;
-            var candidate = stairs.Clone();
-            candidate.center = center;
-            if (size.HasValue) candidate.size = size.Value;
-            candidate.rotation = snappedRotation;
-            float wallHalfThickness = Level.WallThickness * 0.5f;
-            const float wallClearance = 0.01f;
-            const float snapDistance = 1f;
-            float bestDistance = float.PositiveInfinity;
->>>>>>> Stashed changes
 
             foreach (var wall in LevelGeometry.CollectWallSegments(Level))
             {
@@ -1066,28 +1046,10 @@ namespace RobotVacuum.LevelEditor
                 float centerSide = Vector2.Dot(center - wall.a, wallNormal);
                 if (Mathf.Abs(centerSide) < 1e-4f)
                     centerSide = Vector2.Dot(preferredCenter - wall.a, wallNormal);
-<<<<<<< Updated upstream
                 if (Mathf.Abs(centerSide) < 1e-4f) continue;
                 float side = Mathf.Sign(centerSide);
                 float nearestEdgeDistance = float.PositiveInfinity;
                 float nearestCorrection = 0f;
-=======
-                if (Mathf.Abs(centerSide) < 1e-4f)
-                {
-                    bool positiveHasFloor = Level.RoomIndexAt(center + wallNormal * 0.1f) >= 0;
-                    bool negativeHasFloor = Level.RoomIndexAt(center - wallNormal * 0.1f) >= 0;
-                    centerSide = positiveHasFloor != negativeHasFloor
-                        ? (positiveHasFloor ? 1f : -1f)
-                        : -1f;
-                }
-                float side = Mathf.Sign(centerSide);
-                float wallAngle = Mathf.Atan2(wallDirection.y, wallDirection.x) * Mathf.Rad2Deg;
-                float stairAngle = candidate.size.x >= candidate.size.y ? wallAngle : wallAngle - 90f;
-                candidate.rotation = Mathf.Repeat(stairAngle, 360f);
-                candidate.center = center;
-                var corners = candidate.Corners();
-                float nearestEdgeDistance = float.PositiveInfinity;
->>>>>>> Stashed changes
 
                 for (int i = 0; i < corners.Count; i++)
                 {
@@ -1108,7 +1070,6 @@ namespace RobotVacuum.LevelEditor
                     float edgeDistance = side * (
                         Vector2.Dot(edgeStart - wall.a, wallNormal) +
                         Vector2.Dot(edgeEnd - wall.a, wallNormal)) * 0.5f;
-<<<<<<< Updated upstream
                     if (edgeDistance >= nearestEdgeDistance) continue;
 
                     nearestEdgeDistance = edgeDistance;
@@ -1202,7 +1163,70 @@ namespace RobotVacuum.LevelEditor
             }
 
             return fitted;
-=======
+        }
+
+        void SnapStairsToWall(
+            Obstacle stairs, Vector2 center, Vector2 preferredCenter, out Vector2 snappedCenter,
+            out float snappedRotation, Vector2? size = null, float? rotation = null)
+        {
+            snappedCenter = center;
+            snappedRotation = rotation ?? stairs.rotation;
+            var candidate = stairs.Clone();
+            candidate.center = center;
+            if (size.HasValue) candidate.size = size.Value;
+            candidate.rotation = snappedRotation;
+            float wallHalfThickness = Level.WallThickness * 0.5f;
+            const float wallClearance = 0.01f;
+            const float snapDistance = 1f;
+            float bestDistance = float.PositiveInfinity;
+
+            foreach (var wall in LevelGeometry.CollectWallSegments(Level))
+            {
+                Vector2 wallVector = wall.b - wall.a;
+                float wallLength = wallVector.magnitude;
+                if (wallLength < 1e-4f) continue;
+
+                Vector2 wallDirection = wallVector / wallLength;
+                Vector2 wallNormal = new Vector2(-wallDirection.y, wallDirection.x);
+                float centerSide = Vector2.Dot(center - wall.a, wallNormal);
+                if (Mathf.Abs(centerSide) < 1e-4f)
+                    centerSide = Vector2.Dot(preferredCenter - wall.a, wallNormal);
+                if (Mathf.Abs(centerSide) < 1e-4f)
+                {
+                    bool positiveHasFloor = Level.RoomIndexAt(center + wallNormal * 0.1f) >= 0;
+                    bool negativeHasFloor = Level.RoomIndexAt(center - wallNormal * 0.1f) >= 0;
+                    centerSide = positiveHasFloor != negativeHasFloor
+                        ? (positiveHasFloor ? 1f : -1f)
+                        : -1f;
+                }
+
+                float side = Mathf.Sign(centerSide);
+                float wallAngle = Mathf.Atan2(wallDirection.y, wallDirection.x) * Mathf.Rad2Deg;
+                float stairAngle = candidate.size.x >= candidate.size.y ? wallAngle : wallAngle - 90f;
+                candidate.rotation = Mathf.Repeat(stairAngle, 360f);
+                candidate.center = center;
+                var corners = candidate.Corners();
+                float nearestEdgeDistance = float.PositiveInfinity;
+
+                for (int i = 0; i < corners.Count; i++)
+                {
+                    Vector2 edgeStart = corners[i];
+                    Vector2 edgeEnd = corners[(i + 1) % corners.Count];
+                    Vector2 edgeVector = edgeEnd - edgeStart;
+                    float edgeLength = edgeVector.magnitude;
+                    if (edgeLength < 1e-4f ||
+                        Mathf.Abs(Vector2.Dot(edgeVector / edgeLength, wallDirection)) < 0.995f)
+                        continue;
+
+                    float startAlongWall = Vector2.Dot(edgeStart - wall.a, wallDirection);
+                    float endAlongWall = Vector2.Dot(edgeEnd - wall.a, wallDirection);
+                    float overlap = Mathf.Min(Mathf.Max(startAlongWall, endAlongWall), wallLength) -
+                        Mathf.Max(Mathf.Min(startAlongWall, endAlongWall), 0f);
+                    if (overlap < 0.05f) continue;
+
+                    float edgeDistance = side * (
+                        Vector2.Dot(edgeStart - wall.a, wallNormal) +
+                        Vector2.Dot(edgeEnd - wall.a, wallNormal)) * 0.5f;
                     nearestEdgeDistance = Mathf.Min(nearestEdgeDistance, edgeDistance);
                 }
 
@@ -1215,7 +1239,6 @@ namespace RobotVacuum.LevelEditor
                 snappedCenter = center + wallNormal * (side * correction);
                 snappedRotation = candidate.rotation;
             }
->>>>>>> Stashed changes
         }
 
         public int FindObstacle(Vector2 point) => Level.ObstacleIndexAt(point);
@@ -1236,7 +1259,17 @@ namespace RobotVacuum.LevelEditor
         /// optional alignment grid. <paramref name="zoom"/> is canvas pixels per metre.
         /// A <paramref name="skipRoom"/> with <paramref name="skipVertex"/> of -1 ignores that whole room.
         /// </summary>
-        public Vector2 Snap(Vector2 point, float zoom, int skipRoom = -1, int skipVertex = -1)
+        /// <summary>
+        /// Where a click at <paramref name="point"/> lands: a room corner within reach, else (with
+        /// <paramref name="toWalls"/>) a point on a room's wall within reach, else the alignment grid.
+        /// <paramref name="toWalls"/> is for points that shape a room (outline corners, a rectangle's corners, a
+        /// dragged corner): a room drawn against another room's wall then shares it exactly. Without it, the grid
+        /// point beside a wall that isn't on the grid (a dragged or slanted wall) fell a little inside the other room,
+        /// and the room was refused as overlapping. The point on the wall is the grid point moved onto the wall, so
+        /// it stays lined up with the grid where it can. Corners and walls both follow "snap to corners"; the room
+        /// being edited (<paramref name="skipRoom"/>) never attracts its own points.
+        /// </summary>
+        public Vector2 Snap(Vector2 point, float zoom, int skipRoom = -1, int skipVertex = -1, bool toWalls = false)
         {
             if (!snapEnabled) return point;
 
@@ -1266,9 +1299,41 @@ namespace RobotVacuum.LevelEditor
                 }
 
                 if (found) return result;
+
+                if (toWalls && TryNearestWall(point, HandlePixels * 1.4f / zoom, skipRoom, out Vector2 wallA, out Vector2 wallB))
+                {
+                    Poly2D.DistanceToSegment(SnapToGridStep(point), wallA, wallB, out float t);
+                    return Vector2.Lerp(wallA, wallB, t);
+                }
             }
 
             return SnapToGridStep(point);
+        }
+
+        /// <summary>The room edge nearest <paramref name="point"/> within <paramref name="reach"/>, skipping one room.</summary>
+        bool TryNearestWall(Vector2 point, float reach, int skipRoom, out Vector2 a, out Vector2 b)
+        {
+            a = b = default;
+            float best = reach;
+            bool found = false;
+            for (int r = 0; r < Level.Rooms.Count; r++)
+            {
+                var room = Level.Rooms[r];
+                if (room == null || r == skipRoom || room.outline == null || room.outline.Count < 2) continue;
+
+                for (int v = 0; v < room.outline.Count; v++)
+                {
+                    Vector2 start = room.outline[v], end = room.outline[(v + 1) % room.outline.Count];
+                    float distance = Poly2D.DistanceToSegment(point, start, end, out _);
+                    if (distance > best) continue;
+
+                    best = distance;
+                    a = start;
+                    b = end;
+                    found = true;
+                }
+            }
+            return found;
         }
 
         /// <summary>Rounds to the alignment grid when grid snapping is on, ignoring room corners.</summary>

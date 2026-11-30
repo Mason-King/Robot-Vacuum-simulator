@@ -1,3 +1,4 @@
+using RobotVacuum.Level;
 using UnityEngine;
 
 namespace RobotVacuum.Sim.Sensors
@@ -21,7 +22,10 @@ namespace RobotVacuum.Sim.Sensors
             if (!Enabled) return;
 
             var floor = context.level != null ? context.level.FloorTypeAtWorld(context.truePosition) : null;
-            float resistance = floor != null && floor.cleaningEffort > 0f ? floor.cleaningEffort : 1f;
+            // The effort in force, including the Configuration screen's adjustment (FloorTuning): the same value the
+            // External Model scores with. Reading floor.cleaningEffort directly would miss the adjustment.
+            float effort = FloorTuning.CleaningEffort(floor);
+            float resistance = effort > 0f ? effort : 1f;
 
             if (context.slam)
                 resistance *= 1f + context.Noise(SensorNoiseProfile.FloorSensorSigmaFraction);

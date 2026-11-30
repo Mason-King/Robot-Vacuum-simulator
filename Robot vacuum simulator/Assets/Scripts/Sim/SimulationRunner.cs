@@ -101,6 +101,9 @@ namespace RobotVacuum.Sim
 
         readonly List<MovingCat> cats;
 
+        /// <summary>The level's placed cats (empty when it has none).</summary>
+        public IReadOnlyList<MovingCat> Cats => cats ?? (IReadOnlyList<MovingCat>)System.Array.Empty<MovingCat>();
+
         public GameObject Root { get; }
         public LevelRenderer Level { get; }
         public VacuumRobot Robot { get; }

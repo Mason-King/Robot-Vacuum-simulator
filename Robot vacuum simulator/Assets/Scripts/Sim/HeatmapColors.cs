@@ -20,21 +20,12 @@ namespace RobotVacuum.Sim
             mode == HeatmapMode.FloorCoverage ? dwellSeconds : cleanliness;
 
         /// <summary>The value at the top of a mode's colour range.</summary>
-<<<<<<< Updated upstream
-        public static float Range(HeatmapMode mode, float targetMaxClean) =>
-            targetMaxClean * Scalar(mode);
-
-        /// <summary>Where 1x target_max_clean sits along a mode's range, 0 to 1.</summary>
-        public static float TargetPosition(HeatmapMode mode) =>
-            Mathf.Min(1f, 1f / Mathf.Max(Scalar(mode), 1e-6f));
-=======
         public static float Range(HeatmapMode mode, float targetMaxClean, float overCoverageTargetScalar = 0f) =>
             targetMaxClean * Scalar(mode, overCoverageTargetScalar);
 
         /// <summary>Where 1x target_max_clean sits along a mode's range, 0 to 1.</summary>
         public static float TargetPosition(HeatmapMode mode, float overCoverageTargetScalar = 0f) =>
             Mathf.Min(1f, 1f / Mathf.Max(Scalar(mode, overCoverageTargetScalar), 1e-6f));
->>>>>>> Stashed changes
 
         /// <summary>The top of a mode's range as a multiple of target_max_clean.</summary>
         static float Scalar(HeatmapMode mode, float overCoverageTargetScalar) =>
@@ -91,18 +82,12 @@ namespace RobotVacuum.Sim
         static Color32[] BuildPalette(HeatmapMode mode, float scalar)
         {
             var palette = new Color32[PaletteSize];
-<<<<<<< Updated upstream
-=======
             float targetAt = TargetPosition(mode, scalar);
             int targetIndex = PaletteIndex(targetAt);
->>>>>>> Stashed changes
 
             for (int i = 0; i < PaletteSize; i++)
             {
                 float t = i / (float)(PaletteSize - 1);
-<<<<<<< Updated upstream
-                palette[i] = ColorAt(mode, t);
-=======
 
                 Color color;
                 if (i <= targetIndex)
@@ -113,42 +98,11 @@ namespace RobotVacuum.Sim
                 float alphaT = HeatmapDefaults.OpacityPlateausAtTarget && targetAt > 0f ? Mathf.Min(t, targetAt) / targetAt : t;
                 color.a = Mathf.Lerp(HeatmapDefaults.AlphaLow, HeatmapDefaults.AlphaHigh, alphaT);
                 palette[i] = color;
->>>>>>> Stashed changes
             }
 
             // Nothing there yet stays see-through, so the real floor shows from the start.
             palette[0] = default;
             return palette;
-        }
-
-        static Color32 ColorAt(HeatmapMode mode, float t)
-        {
-            if (t <= 0f) return default;
-
-            float targetAt = TargetPosition(mode);
-            Color color;
-            if (mode == HeatmapMode.FloorCleanliness)
-                color = Sample(HeatmapDefaults.SingleSpectrum, t);
-            else if (t <= targetAt)
-                color = Sample(HeatmapDefaults.CoolSpectrum, targetAt > 0f ? t / targetAt : 1f);
-            else
-            {
-                float warmT = (t - targetAt) / (1f - targetAt);
-                if (mode == HeatmapMode.FloorOverCoverage && HeatmapDefaults.OverCoverageTargetScalar > 1f)
-                {
-                    // Log scaling gives useful colour changes to values near the target even when the
-                    // fixed endpoint is deliberately beyond anything a run is likely to reach.
-                    float endpoint = HeatmapDefaults.OverCoverageTargetScalar;
-                    warmT = Mathf.Log(1f + warmT * (endpoint - 1f)) / Mathf.Log(endpoint);
-                }
-                color = Sample(HeatmapDefaults.WarmSpectrum, warmT);
-            }
-
-            float alphaT = HeatmapDefaults.OpacityPlateausAtTarget && targetAt > 0f
-                ? Mathf.Min(t, targetAt) / targetAt
-                : t;
-            color.a = Mathf.Lerp(HeatmapDefaults.AlphaLow, HeatmapDefaults.AlphaHigh, alphaT);
-            return color;
         }
 
         // Linear blend along evenly spaced colour stops; t is 0 to 1.

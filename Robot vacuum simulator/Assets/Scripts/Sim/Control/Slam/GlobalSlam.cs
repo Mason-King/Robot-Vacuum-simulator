@@ -44,7 +44,20 @@ namespace RobotVacuum.Sim.Control
         bool newLinks;
         int referenceSubmap; // the submap whose correction carries local SLAM's pose into the global frame
 
-        public GlobalSlam(LocalSlam localSlam) => local = localSlam;
+        readonly float maxSearchDistance;
+
+        public GlobalSlam(LocalSlam localSlam) : this(localSlam, G.MaxSearchDistanceMeters, G.MinScore)
+        {
+        }
+
+        /// <param name="maxSearchDistanceMeters">Loop closure looks at finished submaps whose scans were taken within this distance.</param>
+        /// <param name="minScore">A loop closure match is accepted only at this score or better (0–1).</param>
+        public GlobalSlam(LocalSlam localSlam, float maxSearchDistanceMeters, float minScore)
+        {
+            local = localSlam;
+            maxSearchDistance = maxSearchDistanceMeters;
+            matcher.MinScore = minScore;
+        }
 
         // ---- Background work (live submap mode) ----------------------------------------------------------------
 
@@ -281,7 +294,7 @@ namespace RobotVacuum.Sim.Control
             for (int i = 0; i < submaps.Count && i < globals.Count; i++)
             {
                 if (!submaps[i].Finished || i == home) continue;
-                if (DistanceSq(i, scanGlobal) <= G.MaxSearchDistanceMeters * G.MaxSearchDistanceMeters) candidates.Add(i);
+                if (DistanceSq(i, scanGlobal) <= maxSearchDistance * maxSearchDistance) candidates.Add(i);
             }
             candidates.Sort((a, b) =>
             {

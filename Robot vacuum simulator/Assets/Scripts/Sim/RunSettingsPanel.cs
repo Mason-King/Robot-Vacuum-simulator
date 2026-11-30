@@ -17,6 +17,10 @@ namespace RobotVacuum.Sim.Control
         readonly DropdownField algorithm;
         readonly RunSettings runSettings;
         readonly bool runActive;
+        AdvancedSettingsView advancedView;
+
+        // Whether Advanced is open, kept while the program runs so a rebuild (a unit change, undo) keeps it open.
+        static bool advancedOpen;
 
         /// <param name="algorithmSwitched">Mid-run only: called with the old and new algorithm ids after the run's
         /// algorithm was switched (2.16), so the caller can log it.</param>
@@ -157,46 +161,25 @@ namespace RobotVacuum.Sim.Control
                 }
 
                 runSettings.slam = evt.newValue;
+                advancedView?.SlamChanged(); // SLAM locks the lidar on
                 settingsChanged?.Invoke();
             });
             Add(slam);
 
+            // Advanced: every setting by group (Lidar, Floor sensor, Sensor noise, Navigation, SLAM, Diagnostics), each
+            // typed with a "set to default" button. Locked during a run, where it shows the run's own values.
             var advanced = new Foldout
             {
                 text = "Advanced",
-                value = false,
+                value = advancedOpen,
             };
-
-            var loopClosure = new Toggle("SLAM loop closure")
+            advanced.AddToClassList("le-advanced-foldout");
+            advanced.RegisterValueChangedCallback(evt =>
             {
-                value = runSettings.slamLoopClosure,
-            };
-            loopClosure.SetEnabled(setupSettingsEnabled);
-            loopClosure.RegisterValueChangedCallback(evt =>
-            {
-                runSettings.slamLoopClosure = evt.newValue;
-                settingsChanged?.Invoke();
+                if (evt.target == advanced) advancedOpen = evt.newValue;
             });
-            advanced.Add(loopClosure);
-
-            var qualities = Enum.GetValues(typeof(PoseCorrectionQuality)).Cast<PoseCorrectionQuality>().ToList();
-            int qualityIndex = qualities.IndexOf(runSettings.slamCorrectionQuality);
-            if (qualityIndex < 0) qualityIndex = 0;
-
-            var correctionQuality = new DropdownField("SLAM correction quality",
-                qualities.Select(quality => quality.ToString()).ToList(), qualityIndex);
-            correctionQuality.SetEnabled(setupSettingsEnabled);
-            correctionQuality.RegisterValueChangedCallback(evt =>
-            {
-                int selectedIndex = correctionQuality.index;
-                if (selectedIndex >= 0 && selectedIndex < qualities.Count)
-                {
-                    runSettings.slamCorrectionQuality = qualities[selectedIndex];
-                    settingsChanged?.Invoke();
-                }
-            });
-            advanced.Add(correctionQuality);
-
+            advancedView = new AdvancedSettingsView(runSettings, setupSettingsEnabled, showWarning, settingsChanged);
+            advanced.Add(advancedView);
             Add(advanced);
         }
 

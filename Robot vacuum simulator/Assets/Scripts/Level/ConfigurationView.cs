@@ -182,7 +182,7 @@ namespace RobotVacuum.LevelEditor
         void BuildVacuum(VisualElement panel)
         {
             var settings = SimConfig.Vacuum;
-            PanelTitle(panel, IconKind.Sliders, "Vacuum", "Drive speeds and how much work a full battery holds.");
+            PanelTitle(panel, IconKind.Sliders, "Vacuum", "Drive speeds, how much work a full battery holds, and how it cleans.");
 
             Ui.Text(panel, "Units, everywhere in the app", "le-field-label");
             var units = new Segmented(new[] { "Imperial (ft, ft/s)", "Metric (m, m/s)" }, settings.useFeet ? 0 : 1);
@@ -199,16 +199,13 @@ namespace RobotVacuum.LevelEditor
             AddSlider(panel, "Battery capacity", 10f, Battery.MaxCapacity, settings.batteryCapacity, VacuumSettings.FormatCapacity,
                 v => settings.batteryCapacity = v);
 
-<<<<<<< Updated upstream
-=======
-            // Cleaning target, the heatmap's maximum range, and the vacuum's power.
+            // Cleaning target, heatmap range, and vacuum power use typed values with reset-to-default buttons.
             Ui.Text(panel, "Cleaning", "le-field-label le-panel__gap");
             var cleaning = Ui.Div(panel, "le-setting-group");
             foreach (var number in AdvancedSettings.VacuumNumbers)
                 cleaning.Add(new NumberSettingRow(number, SimConfig.RunSettings, true,
                     message => overlay.Toast(message, durationMs: 7600), SimConfig.Save));
 
->>>>>>> Stashed changes
             AddShape(panel, settings);
         }
 

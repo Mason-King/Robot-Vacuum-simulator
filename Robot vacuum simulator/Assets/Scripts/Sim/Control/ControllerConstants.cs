@@ -15,7 +15,7 @@ namespace RobotVacuum.Sim.Control
         /// <summary>A waypoint counts as Reached when the robot's centre is this close to it (start: the body radius).</summary>
         public const float ArrivalToleranceMeters = 0.04f;
 
-        /// <summary>A goal is Blocked when the distance to it hasn't shrunk by <see cref="ProgressEpsilonMeters"/> for this long.</summary>
+        /// <summary>A goal is Blocked when the distance to it hasn't shrunk by <see cref="ProgressEpsilonMeters"/> for this long. The run setting's default (Configuration > Advanced > Navigation).</summary>
         public const float BlockedTimeoutSeconds = 3f;
 
         /// <summary>The smallest improvement in distance-to-goal that counts as progress.</summary>
@@ -26,7 +26,7 @@ namespace RobotVacuum.Sim.Control
 
         // ---- Sensing ----
 
-        /// <summary>Lidar scans per simulated second (CPU vs map freshness). <see cref="Sensors.LidarSensor.ScanRateHz"/> reads this.</summary>
+        /// <summary>The default lidar scans per simulated second (CPU vs map freshness): the run setting's default (Configuration > Advanced > Lidar).</summary>
         public const float LidarScanRateHz = 10f;
 
         // ---- Driving ----
@@ -105,7 +105,7 @@ namespace RobotVacuum.Sim.Control
         /// <summary>The trip home is costed on normal floor times this (the robot doesn't know every floor's energy cost).</summary>
         public const float HomeFloorMargin = 1.5f;
 
-        /// <summary>Head home when the charge is down to this many times the trip's cost ...</summary>
+        /// <summary>Head home when the charge is down to this many times the trip's cost ... (the run setting's default: Configuration > Advanced > Navigation)</summary>
         public const float HomeReserveFactor = 1.25f;
 
         /// <summary>... plus this much charge (detours, re-routes).</summary>
@@ -119,7 +119,7 @@ namespace RobotVacuum.Sim.Control
         /// <summary>Switch for the planner: off = drive straight at the waypoint, as before the planner existed (for comparisons).</summary>
         public static readonly bool PlanPaths = true;
 
-        /// <summary>Planned paths keep the body this far (beyond its radius) from anything believed impassable.</summary>
+        /// <summary>Planned paths keep the body this far (beyond its radius) from anything believed impassable. The run setting's default (Configuration > Advanced > Navigation).</summary>
         public const float ClearanceMarginMeters = 0.02f;
 
         /// <summary>A gentle path corner counts as passed when the robot's centre is this close to it ...</summary>
@@ -208,6 +208,7 @@ namespace RobotVacuum.Sim.Control
         /// One blockage episode (at the finish, or on the way home) holds the robot still for at most this long in all,
         /// sim seconds, watching the blocker, before giving up (the algorithm finished: return to the dock; on the way
         /// home: end the run where the robot is). Time held carries over when the robot is blocked again after resuming.
+        /// The run setting's default (Configuration > Advanced > Navigation).
         /// </summary>
         public const float BoxedInMaxHoldSeconds = 180f;
 
@@ -229,6 +230,14 @@ namespace RobotVacuum.Sim.Control
         /// way can open with none of them changing, such as unmapped floor being mapped).
         /// </summary>
         public const float BoxedInFallbackPollSeconds = 30f;
+
+        /// <summary>
+        /// While holding, a fallback check (every BoxedInFallbackPollSeconds) that finds the way still closed stops
+        /// trusting the map: the watched cells still blocked are written back to passable (BlockageCheck.ForgetWatched),
+        /// and the way is checked again this many sim seconds later (a few lidar scans): if the blocker is still there,
+        /// the lidar has blocked them again by then.
+        /// </summary>
+        public const float BoxedInForgetRecheckSeconds = 1f;
 
         /// <summary>
         /// A blocked cell counts as something that moved in (a cat) only if it was free within this many sim seconds

@@ -124,6 +124,9 @@ namespace RobotVacuum.Sim.Control
         float holdFirstContact;  // sim time of the first contact during the hold; negative = none yet
         bool holdTouching;
 
+        /// <summary>A goal is Blocked after this long without progress: the run's Blocked timeout (default <see cref="K.BlockedTimeoutSeconds"/>).</summary>
+        public float BlockedTimeoutSeconds { get; set; } = K.BlockedTimeoutSeconds;
+
         public Phase CurrentPhase { get; private set; } = Phase.Idle;
         public GoalStatus Status { get; private set; } = GoalStatus.None;
 
@@ -287,10 +290,10 @@ namespace RobotVacuum.Sim.Control
 
             // A retry that keeps failing in recovery (turn, sidestep, contact, back off, ...) still times out.
             if ((CurrentPhase == Phase.TurningAway || CurrentPhase == Phase.Sidestepping) &&
-                Status == GoalStatus.InProgress && input.simTime - lastProgressTime > K.BlockedTimeoutSeconds)
+                Status == GoalStatus.InProgress && input.simTime - lastProgressTime > BlockedTimeoutSeconds)
             {
                 Status = GoalStatus.Blocked;
-                EndReason = $"no progress for {K.BlockedTimeoutSeconds:F0} s while recovering ({CurrentPhase}), re-route {reroutes} of {K.MaxReroutes}";
+                EndReason = $"no progress for {BlockedTimeoutSeconds:0.#} s while recovering ({CurrentPhase}), re-route {reroutes} of {K.MaxReroutes}";
                 StatusReported = false;
                 CurrentPhase = Phase.Idle;
                 return;
@@ -416,10 +419,10 @@ namespace RobotVacuum.Sim.Control
                 bestDistance = remaining;
                 lastProgressTime = input.simTime;
             }
-            else if (input.simTime - lastProgressTime > K.BlockedTimeoutSeconds)
+            else if (input.simTime - lastProgressTime > BlockedTimeoutSeconds)
             {
                 if (Planning) Encounter(input, backOff: false, out forward);
-                else Finish(GoalStatus.Blocked, $"no progress for {K.BlockedTimeoutSeconds:F0} s (driving straight, no path)");
+                else Finish(GoalStatus.Blocked, $"no progress for {BlockedTimeoutSeconds:0.#} s (driving straight, no path)");
                 return;
             }
 
@@ -665,7 +668,7 @@ namespace RobotVacuum.Sim.Control
             {
                 Finish(GoalStatus.Blocked, backOff
                     ? $"contact with re-routes used up ({K.MaxReroutes}), contact bearing {input.bumpBearing:F0}°"
-                    : $"no progress for {K.BlockedTimeoutSeconds:F0} s with re-routes used up ({K.MaxReroutes})");
+                    : $"no progress for {BlockedTimeoutSeconds:0.#} s with re-routes used up ({K.MaxReroutes})");
                 if (backOff)
                 {
                     BeginBackOff(retry: false);

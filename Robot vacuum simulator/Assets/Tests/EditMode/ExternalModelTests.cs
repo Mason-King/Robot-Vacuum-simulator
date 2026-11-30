@@ -193,22 +193,23 @@ namespace RobotVacuum.Tests
         }
 
         [Test]
-<<<<<<< Updated upstream
-        public void OverCoverage_UsesTheConstantEndpointAndPreservesWarmContrast()
+        public void OverCoverage_UsesTheConfiguredEndpointAndPreservesWarmContrast()
         {
             const float target = 2f;
-            const float endpoint = HeatmapDefaults.OverCoverageTargetScalar;
+            float endpoint = HeatmapDefaults.OverCoverageTargetScalar;
 
-            Assert.AreEqual(1f / endpoint, HeatmapColors.TargetPosition(HeatmapMode.FloorOverCoverage), 1e-5f);
+            Assert.AreEqual(1f / endpoint, HeatmapColors.TargetPosition(HeatmapMode.FloorOverCoverage, endpoint), 1e-5f);
             Assert.AreEqual(1f,
-                HeatmapColors.Normalize(HeatmapMode.FloorOverCoverage, 0f, target * endpoint, target), 1e-5f);
+                HeatmapColors.Normalize(HeatmapMode.FloorOverCoverage, 0f, target * endpoint, target, endpoint), 1e-5f);
 
-            var palette = HeatmapColors.Palette(HeatmapMode.FloorOverCoverage);
+            var palette = HeatmapColors.Palette(HeatmapMode.FloorOverCoverage, endpoint);
             int targetIndex = HeatmapColors.PaletteIndex(1f / endpoint);
             int twiceTargetIndex = HeatmapColors.PaletteIndex(2f / endpoint);
             Assert.AreNotEqual(palette[targetIndex], palette[twiceTargetIndex],
                 "The logarithmic warm ramp should distinguish early overcleaning at a high endpoint.");
-=======
+        }
+
+        [Test]
         public void CleanlinessAndOvercoverageShareIndigoMaxPalette()
         {
             var cleanliness = HeatmapColors.Palette(HeatmapMode.FloorCleanliness, 2f);
@@ -241,7 +242,6 @@ namespace RobotVacuum.Tests
                 Assert.AreEqual(targetColor,
                     HeatmapColors.Evaluate(mode, 0f, 2f, 2f, 2f), mode + " exact target value");
             }
->>>>>>> Stashed changes
         }
 
         [Test]

@@ -99,15 +99,33 @@ namespace RobotVacuum.Sim.Control
         readonly HashSet<long> changedSet = new HashSet<long>();
 
         readonly float freeSpaceMargin;
+        readonly float rangeSigmaMeters, rangeSigmaFraction;
         RobotPose lastInserted;
         float lastInsertedTime;
         bool anyInserted;
+        RobotPose lastCounted; // where the last scan counted towards a submap's scans was added
+
+        /// <summary>
+        /// True while the robot holds still watching a blocker: scans are added every
+        /// <see cref="LocalSlamConstants.WatchingInsertSeconds"/>, and those taken from where the robot already stood are not counted
+        /// towards <see cref="LocalSlamConstants.ScansPerSubmap"/>. Set before each <see cref="Track(SensorFrame, RobotPose, float)"/>.
+        /// </summary>
+        public bool Watching { get; set; }
+
+        /// <summary>Scans added while <see cref="Watching"/> (result reporting and tests).</summary>
+        public int WatchingInserts { get; private set; }
 
         /// <param name="noiseScale">The run's sensor noise setting: the free-space margin scales with it (0 = exact lidar, no margin).</param>
-        public LocalSlam(Vector2 anchorWorld, float cellSizeMeters, PoseCorrectionQuality quality, float noiseScale)
+        /// <param name="rangeSigmaMeters">The run's lidar range error at noise 1, fixed part (default: the sensor's stock value).</param>
+        /// <param name="rangeSigmaFraction">The same, the part that grows with range.</param>
+        public LocalSlam(Vector2 anchorWorld, float cellSizeMeters, PoseCorrectionQuality quality, float noiseScale,
+            float rangeSigmaMeters = Sensors.SensorNoiseProfile.LidarRangeSigmaMeters,
+            float rangeSigmaFraction = Sensors.SensorNoiseProfile.LidarRangeSigmaFraction)
         {
             anchor = anchorWorld;
             cellSize = cellSizeMeters;
+            this.rangeSigmaMeters = Mathf.Max(0f, rangeSigmaMeters);
+            this.rangeSigmaFraction = Mathf.Max(0f, rangeSigmaFraction);
             freeSpaceMargin = S.FreeSpaceMarginSigmas * Mathf.Max(0f, noiseScale);
             Profile = PoseCorrectionProfile.For(quality);
         }
@@ -156,7 +174,10 @@ namespace RobotVacuum.Sim.Control
             changed.Clear();
             anyInserted = false;
             lastInserted = start;
+            lastCounted = start;
             lastInsertedTime = 0f;
+            Watching = false;
+            WatchingInserts = 0;
             Matches = TooFewHits = ScansInserted = 0;
             MatchMs = InsertMs = 0;
             MatchIterations = MatchPoints = 0;
@@ -238,6 +259,18 @@ namespace RobotVacuum.Sim.Control
             foreach (var submap in active) submap.grid.SetCertain(contactWorld, changed);
         }
 
+        /// <summary>
+        /// Certain free floor under the robot's body at <paramref name="localPose"/> (local SLAM's frame): every cell
+        /// within <paramref name="radius"/> of it is entered as free in the active submaps, and listed in
+        /// <see cref="ChangedCells"/> so the Internal Model takes it this step. Without it the footprint's clearing of a
+        /// cell a blocker left was only in the Internal Model, and the next scan put SLAM's old belief back. Finished
+        /// submaps (which the loop-closure worker reads) are never written.
+        /// </summary>
+        public void MarkFootprintFree(RobotPose localPose, float radius)
+        {
+            foreach (var submap in active) submap.grid.SetFreeDisc(localPose.position, radius, changed);
+        }
+
         /// <summary>The probability the Internal Model shows for a cell: the older active submap's, else the newer's, else 0 (unknown).</summary>
         public float Probability(int row, int col)
         {
@@ -274,9 +307,12 @@ namespace RobotVacuum.Sim.Control
         }
 
         bool MovedEnough(RobotPose pose, float simTime) =>
-            Vector2.Distance(pose.position, lastInserted.position) > S.MotionFilterMeters ||
-            Mathf.Abs(Mathf.DeltaAngle(pose.heading, lastInserted.heading)) > S.MotionFilterDegrees ||
-            simTime - lastInsertedTime > S.MotionFilterSeconds;
+            Moved(pose, lastInserted) ||
+            simTime - lastInsertedTime > (Watching ? S.WatchingInsertSeconds : S.MotionFilterSeconds);
+
+        static bool Moved(RobotPose pose, RobotPose since) =>
+            Vector2.Distance(pose.position, since.position) > S.MotionFilterMeters ||
+            Mathf.Abs(Mathf.DeltaAngle(pose.heading, since.heading)) > S.MotionFilterDegrees;
 
         void Insert(SensorFrame frame, RobotPose pose, float simTime)
         {
@@ -295,6 +331,16 @@ namespace RobotVacuum.Sim.Control
                 else grid.Insert(pose, frame.lidarRays, noReturn, S.MaxInsertRangeMeters, margin, 0f, changed, replay ? scanCells : null);
                 active[i].AddInsertPosition(pose.position);
             }
+
+            // Watching a blocker: a scan from where the robot already stood adds no new area, so it doesn't count
+            // towards the submap's scans (a long hold would otherwise start submaps of the same spot).
+            if (Watching)
+            {
+                WatchingInserts++;
+                if (Moved(pose, lastCounted)) lastCounted = pose;
+                else foreach (var submap in active) submap.grid.UncountLastScan();
+            }
+            else lastCounted = pose;
 
             anyInserted = true;
             lastInserted = pose;
@@ -330,7 +376,11 @@ namespace RobotVacuum.Sim.Control
                 active[0].Finished = true;
                 active.RemoveAt(0);
             }
-            var submap = new Submap(submaps.Count, new ProbabilityGrid(anchor, cellSize), origin);
+            var submap = new Submap(submaps.Count, new ProbabilityGrid(anchor, cellSize)
+            {
+                RangeSigmaMeters = rangeSigmaMeters,
+                RangeSigmaFraction = rangeSigmaFraction,
+            }, origin);
             submaps.Add(submap);
             active.Add(submap);
         }

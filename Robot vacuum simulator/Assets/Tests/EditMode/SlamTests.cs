@@ -52,6 +52,23 @@ namespace RobotVacuum.Tests
         }
 
         [Test]
+        public void TheFreeSpaceMargin_FollowsTheGridsRangeError()
+        {
+            // The run's own lidar range error (Advanced settings) reaches SLAM: a larger error stops free space
+            // further short of the return.
+            var pose = new RobotPose(new Vector2(0.025f, 0.025f), 0f);
+            var stock = new ProbabilityGrid(Vector2.zero, Cell);
+            var wide = new ProbabilityGrid(Vector2.zero, Cell) { RangeSigmaMeters = 0.2f };
+
+            stock.Insert(pose, Ray(0f, 1.0f, true), 5f, 5f, 1f, new List<long>()); // σ 0.02 m: free to 0.98 m
+            wide.Insert(pose, Ray(0f, 1.0f, true), 5f, 5f, 1f, new List<long>());  // σ 0.21 m: free to 0.79 m
+
+            Assert.IsTrue(stock.IsKnown(18, 0), "stock error: cleared almost to the return");
+            Assert.IsFalse(wide.IsKnown(18, 0), "a larger error: left unknown that far out");
+            Assert.IsTrue(wide.IsKnown(10, 0));
+        }
+
+        [Test]
         public void ANoReturnRay_ClearsOnlyToTheMissingDataLength()
         {
             var grid = new ProbabilityGrid(Vector2.zero, Cell);

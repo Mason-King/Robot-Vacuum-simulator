@@ -8,7 +8,9 @@ namespace RobotVacuum.Sim.Sensors
     /// Noise is applied ONLY when the run has SLAM on. With SLAM off, sensors use exact readings and never
     /// read the noise scale. (SLAM on with a noise scale of 0 still runs the noisy code path, with zero error.)
     ///
-    /// Starting values, to be tuned by testing.
+    /// Starting values, to be tuned by testing. The lidar and odometry sizes below are the DEFAULTS of the run
+    /// settings of the same names (Configuration > Advanced > Sensor noise); a run uses its own copy, a
+    /// <see cref="SensorNoise"/>, which is still multiplied by the noise scale.
     /// </summary>
     public static class SensorNoiseProfile
     {
@@ -73,5 +75,32 @@ namespace RobotVacuum.Sim.Sensors
 
         /// <summary>Vacuum resistance reading error: standard deviation as a fraction.</summary>
         public const float FloorSensorSigmaFraction = 0.05f;
+    }
+
+    /// <summary>
+    /// One run's sensor error sizes at a noise scale of 1 (the run settings of the same names). The noise scale
+    /// still multiplies all of them. <see cref="Default"/> is <see cref="SensorNoiseProfile"/>. The miss chance cap,
+    /// the whisker and the floor sensor errors are not settings and stay in the profile.
+    /// </summary>
+    public struct SensorNoise
+    {
+        public float lidarRangeSigmaMeters;
+        public float lidarRangeSigmaFraction;
+        public float lidarBearingSigmaDegrees;
+        public float lidarMissChanceAtOneMeter;
+        public float lidarMissChancePerMeter;
+        public float odometryDistanceSigmaFraction;
+        public float odometryHeadingSigmaFraction;
+
+        public static SensorNoise Default => new SensorNoise
+        {
+            lidarRangeSigmaMeters = SensorNoiseProfile.LidarRangeSigmaMeters,
+            lidarRangeSigmaFraction = SensorNoiseProfile.LidarRangeSigmaFraction,
+            lidarBearingSigmaDegrees = SensorNoiseProfile.LidarBearingSigmaDegrees,
+            lidarMissChanceAtOneMeter = SensorNoiseProfile.LidarMissChanceAtOneMeter,
+            lidarMissChancePerMeter = SensorNoiseProfile.LidarMissChancePerMeter,
+            odometryDistanceSigmaFraction = SensorNoiseProfile.OdometryDistanceSigmaFraction,
+            odometryHeadingSigmaFraction = SensorNoiseProfile.OdometryHeadingSigmaFraction,
+        };
     }
 }

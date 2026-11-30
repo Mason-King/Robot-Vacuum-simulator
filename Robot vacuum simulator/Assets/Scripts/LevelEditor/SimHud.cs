@@ -60,6 +60,7 @@ namespace RobotVacuum.LevelEditor
         VisualElement resumeButton; // shown while the run is held at a stop (2.11): the minimized stop card
         bool stopPaused;            // the simulation is paused because the run is held at a stop
         Label seedLabel;
+        SimViewControl view;        // zoom and pan of the floor plan
 
         VacuumSettings Settings => SimConfig.Vacuum;
         LevelData Level => level;
@@ -81,6 +82,10 @@ namespace RobotVacuum.LevelEditor
             var screen = Ui.Div(app, "le-screen");
             screen.pickingMode = PickingMode.Ignore;
 
+            // Behind the bars: zoom and pan for the floor plan (display only).
+            view = new SimViewControl(screen, ViewBounds);
+
+            speed = SimLauncher.TakeRerunSpeed() ?? speed; // Run Again keeps the speed the last run was played at
             BuildControls(Ui.Div(screen, "le-float le-run-bar"));
             BuildStats(Ui.Div(screen, "le-float le-run-bar le-run-bar--stats"));
             app.Add(overlay);
@@ -169,6 +174,8 @@ namespace RobotVacuum.LevelEditor
             Ui.Tooltip(speedSlider, "Simulation speed, from ¼× to 100× real time. Drag, or type a value and press Enter.");
             bar.Add(speedSlider);
 
+            Ui.IconButton(bar, IconKind.Fit, "Fit the floor plan (F, or double-click). Scroll to zoom, drag to pan.", () => view?.Fit(), "le-btn--ghost");
+
             VisualElement settingsButton = null;
             settingsButton = Ui.Button(bar, "Settings", IconKind.Sliders, () => ShowVacuumSettings(settingsButton), "le-btn--ghost");
             Ui.Tooltip(settingsButton, "Vacuum speed, battery and units. Changes apply immediately and are logged.");
@@ -195,6 +202,11 @@ namespace RobotVacuum.LevelEditor
             var cleaned = Ui.RunStat(bar, "Cleaned");
             var surface = Ui.RunStat(bar, "Surface");
             var blocked = Ui.RunStat(bar, "Blocked");
+            var drift = Ui.RunStat(bar, "Drift");
+            Ui.Tooltip(drift.parent,
+                "How far the robot's own idea of where it is lies from where it really is, and its heading error. " +
+                "The robot works this out only from its sensors: in Normal they are exact, so it stays near 0; " +
+                "with SLAM it is the localization error. The largest so far is shown in brackets.");
             seedLabel = Ui.RunStat(bar, "Seed");
 
             bar.schedule.Execute(() =>
@@ -216,8 +228,21 @@ namespace RobotVacuum.LevelEditor
                 bool hasGrid = world?.Cleaning != null && world.Cleaning.Grid != null;
                 blocked.text = hasGrid ? Ui.FormatArea(world.Cleaning.Grid.NonCleanableAreaSquareMeters) : "—";
                 cleaned.text = hasGrid ? $"{world.Coverage:0.0}%" : "—";
+                drift.text = FormatDrift(world?.Brain);
             }).Every(250);
         }
+
+        /// <summary>The live drift read-out: position · heading now, and the largest position error so far.</summary>
+        static string FormatDrift(MovementBrain brain)
+        {
+            if (brain == null || brain.Drift == null || brain.Drift.Count == 0) return "—";
+            return $"{FormatDriftLength(brain.DriftMeters)} · {brain.DriftHeadingDegrees:0.0}° " +
+                   $"({FormatDriftLength(brain.Drift.MaxMeters)})";
+        }
+
+        static string FormatDriftLength(float metres) => SimConfig.UseFeet
+            ? $"{metres * Ui.FeetPerMetre * 12f:0.0} in"
+            : $"{metres * 100f:0.0} cm";
 
         // ---------------------------------------------------------------- run lifecycle
 
@@ -513,6 +538,9 @@ namespace RobotVacuum.LevelEditor
         /// Plays the run at the chosen speed through the time scale. <see cref="SimulationSpeed"/> also lets
         /// Unity take more physics steps per frame, otherwise its per-frame cap would hold the run near 20×.
         /// </summary>
+        /// <summary>The chosen playback speed (simulated seconds per real second).</summary>
+        public float Speed => speed;
+
         void ApplySpeed()
         {
             if (paused) Time.timeScale = 0f;
@@ -724,8 +752,20 @@ namespace RobotVacuum.LevelEditor
             Physics2D.SyncTransforms();
         }
 
+        /// <summary>The floor plan's bounds in world space, for the view's Fit; null with no run.</summary>
+        Rect? ViewBounds()
+        {
+            var renderer = world?.Renderer;
+            if (renderer == null || level == null) return null;
+            var bounds = level.Bounds();
+            Vector2 a = renderer.LevelToWorld(bounds.min);
+            Vector2 b = renderer.LevelToWorld(bounds.max);
+            return Rect.MinMaxRect(Mathf.Min(a.x, b.x), Mathf.Min(a.y, b.y), Mathf.Max(a.x, b.x), Mathf.Max(a.y, b.y));
+        }
+
         void HookEscape(IPanel panel)
         {
+            panel.visualTree.RegisterCallback<KeyDownEvent>(evt => view?.OnKeyDown(evt), TrickleDown.TrickleDown);
             panel.visualTree.RegisterCallback<KeyDownEvent>(evt =>
             {
                 if (evt.keyCode != KeyCode.Escape) return;

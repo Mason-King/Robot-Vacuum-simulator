@@ -37,6 +37,13 @@ namespace RobotVacuum.Sim
         /// <summary>When the run started, UTC, ISO 8601.</summary>
         public string startedUtc;
 
+        /// <summary>
+        /// The floor coverings' cleaning-effort adjustments in force (Configuration screen, or a job's floorEfforts),
+        /// so the run can be rebuilt and compared with the floors as they were. Empty = every covering at its own value.
+        /// </summary>
+        public System.Collections.Generic.List<RobotVacuum.Level.FloorTuning.Entry> floorEfforts =
+            new System.Collections.Generic.List<RobotVacuum.Level.FloorTuning.Entry>();
+
         public void WriteTo(string path)
         {
             Directory.CreateDirectory(Path.GetDirectoryName(path));

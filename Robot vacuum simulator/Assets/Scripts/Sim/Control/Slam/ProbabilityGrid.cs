@@ -52,6 +52,14 @@ namespace RobotVacuum.Sim.Control
         public Vector2 AnchorWorld => anchor;
         public float CellSizeMeters => cellSize;
 
+        /// <summary>
+        /// The lidar's range noise at noise scale 1 (σ = metres + fraction × range), for the free-space margin. Defaults
+        /// to the sensor's stock values; a run with its own lidar range error (Advanced settings) sets its own, so SLAM
+        /// allows for the error the sensor really has.
+        /// </summary>
+        public float RangeSigmaMeters { get; set; } = Sensors.SensorNoiseProfile.LidarRangeSigmaMeters;
+        public float RangeSigmaFraction { get; set; } = Sensors.SensorNoiseProfile.LidarRangeSigmaFraction;
+
         /// <summary>Scans inserted so far.</summary>
         public int ScanCount { get; private set; }
 
@@ -129,7 +137,7 @@ namespace RobotVacuum.Sim.Control
                 float length;
                 if (rays[i].hit)
                 {
-                    float sigma = Sensors.SensorNoiseProfile.LidarRangeSigmaMeters + Sensors.SensorNoiseProfile.LidarRangeSigmaFraction * rays[i].range;
+                    float sigma = RangeSigmaMeters + RangeSigmaFraction * rays[i].range;
                     length = rays[i].range > marginFromRange ? rays[i].range - marginPerSigma * sigma : rays[i].range;
                 }
                 else
@@ -203,6 +211,39 @@ namespace RobotVacuum.Sim.Control
                 if (count == cells.Length) Array.Resize(ref cells, cells.Length * 2);
                 cells[count++] = new Cell { row = row, col = col, kind = kind, changedThere = changedThere };
             }
+        }
+
+        /// <summary>
+        /// Certain free floor (the robot's body is on it): every cell whose centre is within <paramref name="radius"/>
+        /// of <paramref name="center"/> goes to the minimum probability. Cells already there are left alone, so a body
+        /// on clear floor changes nothing.
+        /// </summary>
+        public void SetFreeDisc(Vector2 center, float radius, List<long> changed)
+        {
+            if (radius <= 0f || float.IsNaN(center.x) || float.IsNaN(center.y)) return;
+            if (!TryCell(center - new Vector2(radius, radius), out int minRow, out int minCol)) return;
+            if (!TryCell(center + new Vector2(radius, radius), out int maxRow, out int maxCol)) return;
+
+            float radiusSq = radius * radius;
+            for (int row = minRow; row <= maxRow; row++)
+            {
+                float dy = anchor.y + (row + 0.5f) * cellSize - center.y;
+                for (int col = minCol; col <= maxCol; col++)
+                {
+                    float dx = anchor.x + (col + 0.5f) * cellSize - center.x;
+                    if (dx * dx + dy * dy > radiusSq) continue;
+                    if (!Ensure(row, col, out int index)) continue;
+                    if (probability[index] == S.MinProbability) continue;
+                    probability[index] = S.MinProbability;
+                    changed?.Add(CellIndex.Pack(row, col));
+                }
+            }
+        }
+
+        /// <summary>The last scan added is not counted towards the submap's scans (one taken from where the robot already stood).</summary>
+        internal void UncountLastScan()
+        {
+            if (ScanCount > 0) ScanCount--;
         }
 
         /// <summary>A certain obstacle (a bump): the cell goes to the maximum probability.</summary>

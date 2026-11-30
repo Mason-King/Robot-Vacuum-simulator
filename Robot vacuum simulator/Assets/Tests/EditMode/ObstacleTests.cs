@@ -76,6 +76,20 @@ namespace RobotVacuum.Tests
         public void TearDown() => Object.DestroyImmediate(level);
 
         [Test]
+        public void LegacyStairsIdIsMigratedWithoutChangingCounterIds()
+        {
+            var stairs = new Obstacle { name = "Stairs", kind = (ObstacleKind)7 };
+            var counter = new Obstacle { name = "Counter", kind = (ObstacleKind)7 };
+            level.Obstacles.Add(stairs);
+            level.Obstacles.Add(counter);
+
+            level.OnAfterDeserialize();
+
+            Assert.AreEqual(ObstacleKind.Stairs, stairs.kind);
+            Assert.AreEqual(ObstacleKind.Counter, counter.kind);
+        }
+
+        [Test]
         public void ObstacleIndexAt_PicksTheTopMost()
         {
             level.Obstacles.Add(new Obstacle { center = Vector2.zero, size = Vector2.one });

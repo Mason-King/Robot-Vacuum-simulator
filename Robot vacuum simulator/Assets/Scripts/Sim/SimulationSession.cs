@@ -224,6 +224,12 @@ namespace RobotVacuum.Sim
         /// </summary>
         public bool Restart(out string error) => Restart(false, out error);
 
+        /// <summary>
+        /// Ends and saves the run as left by Run Again, for a rerun that is built elsewhere (a fresh scene load, see
+        /// SimLauncher.SimulateAgain). Close the session afterwards.
+        /// </summary>
+        public void EndForRunAgain() => EndIfNotEnded(RunStopEvent_RunAgain);
+
         public bool Restart(bool sameSeed, out string error)
         {
             if (State == Phase.Closed)
@@ -326,6 +332,7 @@ namespace RobotVacuum.Sim
                     headless = Headless,
                     playbackSpeed = Headless ? SimulationSpeed.MaxPlaybackSpeed : 1f,
                     startedUtc = DateTime.UtcNow.ToString("o"),
+                    floorEfforts = RobotVacuum.Level.FloorTuning.InForce(),
                 }.WriteTo(Path.Combine(RunFolder, RunArtifacts.ConfigFileName));
 
                 clock = Runner.Root.AddComponent<SessionClock>();
@@ -540,7 +547,7 @@ namespace RobotVacuum.Sim
                 result.blockageMessage = brain.BlockageReason ?? "";
 
                 var drift = brain.Drift;
-                if (Settings.slam && drift != null)
+                if (drift != null)
                 {
                     result.driftMaxMeters = drift.MaxMeters;
                     result.driftP99Meters = drift.PositionPercentile(0.99f);
@@ -625,14 +632,43 @@ namespace RobotVacuum.Sim
             {
                 Runner.Robot.enabled = false;
 
-                var body = Runner.Robot.GetComponent<Rigidbody2D>();
-                if (body != null)
-                {
-                    body.linearVelocity = Vector2.zero;
-                    body.angularVelocity = 0f;
-                    body.simulated = false; // nothing else can push it while it's on display
-                }
+                // Already held (a held stop that is then finished): keep the pose saved at the stop.
+                if (!robotHold.Holding) robotHold = BodyHold.Take(Runner.Robot.GetComponent<Rigidbody2D>());
             }
+
+            FreezeCats();
+        }
+
+        // The robot's body while the run is frozen, with the exact pose to resume from (see BodyHold for why).
+        BodyHold robotHold;
+
+        // The cats while the run is frozen. A stop lands part-way through a frame's physics steps and the rest of that
+        // frame's steps still run (the pause only takes effect from the next frame), so cats left going would take a
+        // frame-timing-dependent number of extra steps, and a resumed run would meet them somewhere else.
+        readonly System.Collections.Generic.List<BodyHold> catHolds = new System.Collections.Generic.List<BodyHold>();
+        readonly System.Collections.Generic.List<Behaviour> catsStopped = new System.Collections.Generic.List<Behaviour>();
+
+        void FreezeCats()
+        {
+            if (catsStopped.Count > 0 || catHolds.Count > 0) return; // already frozen (a held stop that is then finished)
+
+            foreach (var cat in Runner.Cats)
+            {
+                if (cat == null) continue;
+                var herd = cat.GetComponentInParent<CatHerd>();
+                if (herd != null && herd.enabled && !catsStopped.Contains(herd)) { herd.enabled = false; catsStopped.Add(herd); }
+                if (cat.enabled) { cat.enabled = false; catsStopped.Add(cat); }
+                var body = cat.GetComponent<Rigidbody2D>();
+                if (body != null && body.simulated) catHolds.Add(BodyHold.Take(body));
+            }
+        }
+
+        void UnfreezeCats()
+        {
+            foreach (var hold in catHolds) hold.Release();
+            catHolds.Clear();
+            foreach (var behaviour in catsStopped) if (behaviour != null) behaviour.enabled = true;
+            catsStopped.Clear();
         }
 
         // Undoes FreezeRun: the robot, its body and the cleaning go again from exactly where they were.
@@ -644,15 +680,11 @@ namespace RobotVacuum.Sim
 
             if (Runner.Robot != null)
             {
-                var body = Runner.Robot.GetComponent<Rigidbody2D>();
-                if (body != null)
-                {
-                    body.simulated = true;
-                    body.linearVelocity = Vector2.zero;
-                    body.angularVelocity = 0f;
-                }
+                robotHold.Release();
                 Runner.Robot.enabled = true;
             }
+
+            UnfreezeCats();
         }
 
         void WriteResult(RunResult result)
@@ -676,6 +708,9 @@ namespace RobotVacuum.Sim
             // Immediate, because Restart builds the next run in the same frame (see SimulationRunner.Stop).
             Runner?.Stop(immediate: true);
             Runner = null;
+            robotHold = default; // the held bodies went with the run
+            catHolds.Clear();
+            catsStopped.Clear();
         }
 
         // Someone destroyed the run's objects without going through Close (a scene unload, leaving Play mode).

@@ -63,18 +63,19 @@ namespace RobotVacuum.Sim
                     return;
                 }
 
-                // A level from the app runs with the configuration chosen there: algorithm, display and SLAM settings,
-                // seed, grid and vacuum. Unexposed sensing and logging options still come from this component's Inspector.
+                // A level from the app runs with the configuration chosen there, every setting included (Advanced and
+                // the Vacuum panel's cleaning values are on the Configuration screen now). This component's Inspector
+                // settings are used only when the scene is played on its own.
                 var fromApp = SimConfig.ToRunSettings();
-                fromApp.targetMaxClean = settings.targetMaxClean;
-                fromApp.noiseScale = settings.noiseScale;
-                fromApp.lidarEnabled = settings.lidarEnabled;
-                fromApp.lidarRangeMeters = settings.lidarRangeMeters;
-                fromApp.lidarHalfAngleDegrees = settings.lidarHalfAngleDegrees;
-                fromApp.lidarRayCount = settings.lidarRayCount;
-                fromApp.floorSensorEnabled = settings.floorSensorEnabled;
-                fromApp.logAlgorithmDecisions = settings.logAlgorithmDecisions;
-                fromApp.vacuumPower = settings.vacuumPower;
+                // A seed chosen for this run: Run Again's (exactly the seed just used), or the one picked beside the
+                // Analysis screen's "Run again".
+                int? chosenSeed = SimLauncher.TakePendingSeed();
+                if (chosenSeed.HasValue)
+                {
+                    fromApp.randomSeed = false;
+                    fromApp.seed = chosenSeed.Value;
+                }
+                if (SimLauncher.TakeRerun()) source += " again";
                 settings = fromApp;
             }
 
@@ -193,6 +194,20 @@ namespace RobotVacuum.Sim
         void RunAgain(bool sameSeed)
         {
             if (session == null) return;
+
+            // A run from the app: save this one, then build the next from a fresh load of this scene, exactly as the
+            // first (SimLauncher.SimulateAgain says why). Played straight from this scene: restart in place.
+            if (handedLevel != null)
+            {
+                int? seed = sameSeed && session.Settings != null ? session.Settings.seed : (int?)null;
+                float? speed = hud != null ? hud.Speed : (float?)null;
+                session.EndForRunAgain();
+                CloseRun();
+                if (SimLauncher.SimulateAgain(seed, speed)) return;
+                Debug.LogError("SimTestDriver: can't run again: the floor plan to rerun is gone. Start it from the editor.", this);
+                SimLauncher.ReturnFromSimulation();
+                return;
+            }
 
             if (!session.Restart(sameSeed, out string error))
             {
