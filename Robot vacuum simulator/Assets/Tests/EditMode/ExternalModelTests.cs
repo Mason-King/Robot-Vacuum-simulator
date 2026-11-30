@@ -190,6 +190,23 @@ namespace RobotVacuum.Tests
         }
 
         [Test]
+        public void OverCoverage_UsesTheConstantEndpointAndPreservesWarmContrast()
+        {
+            const float target = 2f;
+            const float endpoint = HeatmapDefaults.OverCoverageTargetScalar;
+
+            Assert.AreEqual(1f / endpoint, HeatmapColors.TargetPosition(HeatmapMode.FloorOverCoverage), 1e-5f);
+            Assert.AreEqual(1f,
+                HeatmapColors.Normalize(HeatmapMode.FloorOverCoverage, 0f, target * endpoint, target), 1e-5f);
+
+            var palette = HeatmapColors.Palette(HeatmapMode.FloorOverCoverage);
+            int targetIndex = HeatmapColors.PaletteIndex(1f / endpoint);
+            int twiceTargetIndex = HeatmapColors.PaletteIndex(2f / endpoint);
+            Assert.AreNotEqual(palette[targetIndex], palette[twiceTargetIndex],
+                "The logarithmic warm ramp should distinguish early overcleaning at a high endpoint.");
+        }
+
+        [Test]
         public void Colors_EmptyIsClear_AndNothingIsFullyOpaque()
         {
             foreach (HeatmapMode mode in System.Enum.GetValues(typeof(HeatmapMode)))

@@ -34,6 +34,15 @@ namespace RobotVacuum.Tests
         }
 
         [Test]
+        public void Counter_IsPlaceableBlockingFurnitureWithKitchenCounterDimensions()
+        {
+            Assert.AreEqual("Counter", Obstacle.DefaultName(ObstacleKind.Counter));
+            Assert.AreEqual(new Vector2(1.8f, 0.6f), Obstacle.DefaultSize(ObstacleKind.Counter));
+            Assert.IsTrue(Obstacle.DefaultBlocks(ObstacleKind.Counter));
+            Assert.IsTrue(Enum.IsDefined(typeof(ObstacleKind), ObstacleKind.Counter));
+        }
+
+        [Test]
         public void Clone_IsIndependent()
         {
             var original = new Obstacle { name = "Desk", center = Vector2.one };
@@ -278,7 +287,7 @@ namespace RobotVacuum.Tests
         }
 
         [Test]
-        public void AddObstacle_AllowsFurnitureToOverlapAWall()
+        public void AddObstacle_RejectsFurnitureOverAWall()
         {
             session.Level.WallStrokes.Add(new WallStroke
             {
@@ -287,25 +296,126 @@ namespace RobotVacuum.Tests
             });
             session.AddObstacle(Vector2.zero, new Vector2(0.5f, 0.5f));
 
-            Assert.IsNotNull(session.GetObstacle(0));
-            Assert.IsTrue(session.Validate().Exists(issue => issue.severity == IssueSeverity.Critical));
+            Assert.IsNull(session.GetObstacle(0));
         }
 
         [Test]
-        public void SetObstacleRotationAndSizeLive_AllowFurnitureToOverlapAWall()
+        public void FurniturePlacementAndMovementSnapFlushToWall()
         {
             session.Level.WallStrokes.Add(new WallStroke
             {
                 a = new Vector2(0f, -1f),
                 b = new Vector2(0f, 1f),
             });
-            session.AddObstacle(new Vector2(-0.5f, 0f), new Vector2(0.5f, 0.5f));
+
+            session.AddObstacle(new Vector2(-0.25f, 0f), new Vector2(0.5f, 0.5f));
+            var obstacle = session.GetObstacle(0);
+
+            Assert.IsNotNull(obstacle);
+            Assert.AreEqual(-0.31f, obstacle.center.x, 1e-4f,
+                "Placement near a wall snaps the furniture edge to the outside wall face.");
+            Assert.IsFalse(LevelGeometry.FootprintOverlapsWall(session.Level, obstacle.Corners()));
+
+            session.MoveObstacleLive(0, Vector2.zero);
+
+            Assert.AreEqual(-0.31f, obstacle.center.x, 1e-4f,
+                "A drag landing on the wall centerline keeps the furniture on its original side and flush.");
+        }
+
+        [Test]
+        public void CounterPlacementAlignsLongSideAndFitsFlushAgainstWall()
+        {
+            session.Level.WallStrokes.Add(new WallStroke
+            {
+                a = new Vector2(0f, -1f),
+                b = new Vector2(0f, 1f),
+            });
+            session.ObstacleKind = ObstacleKind.Counter;
+
+            session.AddObstacle(Vector2.zero, Obstacle.DefaultSize(ObstacleKind.Counter));
+
+            var counter = session.GetObstacle(0);
+            Assert.IsNotNull(counter);
+            Assert.AreEqual(90f, counter.rotation, 1e-4f,
+                "The long side aligns with the vertical wall.");
+            Assert.AreEqual(-0.36f, counter.center.x, 1e-4f,
+                "The counter back edge touches the outside face of the wall.");
+            Assert.IsFalse(LevelGeometry.FootprintOverlapsWall(session.Level, counter.Corners()));
+        }
+
+        [Test]
+        public void CounterCanBeMovedFlushAgainstWall()
+        {
+            session.Level.WallStrokes.Add(new WallStroke
+            {
+                a = new Vector2(0f, -1f),
+                b = new Vector2(0f, 1f),
+            });
+            session.ObstacleKind = ObstacleKind.Counter;
+            session.AddObstacle(new Vector2(-1f, 0f), Obstacle.DefaultSize(ObstacleKind.Counter));
+
+            session.MoveObstacleLive(0, Vector2.zero);
+
+            var counter = session.GetObstacle(0);
+            Assert.AreEqual(90f, counter.rotation, 1e-4f);
+            Assert.AreEqual(-0.36f, counter.center.x, 1e-4f);
+            Assert.IsFalse(LevelGeometry.FootprintOverlapsWall(session.Level, counter.Corners()));
+        }
+
+        [Test]
+        public void FurnitureCanTouchWallButCannotBeMovedOrResizedIntoIt()
+        {
+            session.Level.WallStrokes.Add(new WallStroke
+            {
+                a = new Vector2(0f, -1f),
+                b = new Vector2(0f, 1f),
+            });
+            const float wallEdge = -0.06f;
+            var size = new Vector2(0.88f, 0.5f);
+            session.AddObstacle(new Vector2(wallEdge - size.x * 0.5f, 0f), size);
+
+            var obstacle = session.GetObstacle(0);
+            Assert.IsNotNull(obstacle);
+            Assert.IsFalse(LevelGeometry.FootprintOverlapsWall(session.Level, obstacle.Corners()),
+                "The furniture edge exactly touches the outside edge of the wall.");
+
+            Vector2 originalCenter = obstacle.center;
+            session.MoveObstacleLive(0, originalCenter + new Vector2(0.02f, 0f));
+            Assert.AreEqual(originalCenter, obstacle.center, "Moving into the wall is rejected.");
+
+            session.SetObstacleSizeLive(0, new Vector2(0.9f, obstacle.size.y));
+            TestLevels.AssertNear(size, obstacle.size);
+        }
+
+        [Test]
+        public void RotatingFurnitureIntoWallIsRejected()
+        {
+            session.Level.WallStrokes.Add(new WallStroke
+            {
+                a = new Vector2(0f, -1f),
+                b = new Vector2(0f, 1f),
+            });
+            session.AddObstacle(new Vector2(-0.25f, 0f), new Vector2(0.3f, 0.6f));
+            var obstacle = session.GetObstacle(0);
+            Assert.IsNotNull(obstacle);
 
             session.SetObstacleRotationLive(0, 90f);
-            session.SetObstacleSizeLive(0, new Vector2(1.2f, 0.5f));
 
-            Assert.AreEqual(90f, session.GetObstacle(0).rotation, 1e-4f);
-            TestLevels.AssertNear(new Vector2(1.2f, 0.5f), session.GetObstacle(0).size);
+            Assert.AreEqual(0f, obstacle.rotation, 1e-4f);
+        }
+
+        [Test]
+        public void FurnitureCannotBePlacedOverWall()
+        {
+            session.Level.WallStrokes.Add(new WallStroke
+            {
+                a = new Vector2(0f, -1f),
+                b = new Vector2(0f, 1f),
+            });
+
+            session.AddObstacle(new Vector2(-0.05f, 0f), new Vector2(0.5f, 0.5f));
+
+            Assert.IsEmpty(session.Level.Obstacles);
         }
 
         [Test]

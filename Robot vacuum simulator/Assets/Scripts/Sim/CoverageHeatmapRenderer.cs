@@ -150,6 +150,7 @@ namespace RobotVacuum.Sim
             var grid = controller.Grid;
             var pixels = new Color32[builtCols * builtRows];
             float target = grid.TargetMaxClean;
+            var palette = HeatmapColors.Palette(mode);
 
             for (int row = 0; row < builtRows; row++)
             {
@@ -162,9 +163,14 @@ namespace RobotVacuum.Sim
                     // fully transparent.
                     // Texture2D rows run bottom-to-top and so does our grid
                     // (row 0 = lowest Y), so this is a direct index.
-                    pixels[row * builtCols + col] = !cell.CountsTowardCoverage
-                        ? default
-                        : HeatmapColors.Evaluate(mode, cell.DwellSeconds, cell.Cleanliness, target);
+                    if (!cell.CountsTowardCoverage)
+                    {
+                        pixels[row * builtCols + col] = default;
+                        continue;
+                    }
+
+                    float normalized = HeatmapColors.Normalize(mode, cell.DwellSeconds, cell.Cleanliness, target);
+                    pixels[row * builtCols + col] = palette[HeatmapColors.PaletteIndex(normalized)];
                 }
             }
 

@@ -196,6 +196,7 @@ namespace RobotVacuum.Sim.Control
                 }
             });
             advanced.Add(correctionQuality);
+
             Add(advanced);
         }
 

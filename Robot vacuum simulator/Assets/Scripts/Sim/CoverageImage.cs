@@ -80,7 +80,8 @@ namespace RobotVacuum.Sim
                     }
                     else
                     {
-                        float t = HeatmapColors.Normalize(mode, data.dwellSeconds[cellIndex], data.cleanliness[cellIndex], data.targetMaxClean);
+                        float t = HeatmapColors.Normalize(mode, data.dwellSeconds[cellIndex],
+                            data.cleanliness[cellIndex], data.targetMaxClean);
                         int index = HeatmapColors.PaletteIndex(t);
 
                         // Palette entry 0 is clear for the overlay; here it is bare floor.
