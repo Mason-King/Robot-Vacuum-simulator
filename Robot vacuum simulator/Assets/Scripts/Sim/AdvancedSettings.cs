@@ -338,6 +338,18 @@ namespace RobotVacuum.Sim
             Set = (s, v) => s.targetMaxClean = v,
         };
 
+        /// <summary>Vacuum panel: the maximum cleanliness represented by the heatmap.</summary>
+        public static readonly NumberSetting OverCoverageTargetScalar = new NumberSetting
+        {
+            Id = nameof(RunSettings.overCoverageTargetScalar), Group = null, Label = "Overcoverage target scalar", Unit = SettingUnit.Times,
+            Tooltip = "The maximum value shown in both Cleanliness and OverCoverage heatmap modes, as a multiple of target cleanliness. Must be at least 1.",
+            Min = 1f, Max = float.MaxValue, Default = HeatmapDefaults.OverCoverageTargetScalar,
+            Get = s => float.IsNaN(s.overCoverageTargetScalar) || s.overCoverageTargetScalar == 0f
+                ? HeatmapDefaults.OverCoverageTargetScalar
+                : Mathf.Max(1f, s.overCoverageTargetScalar),
+            Set = (s, v) => s.overCoverageTargetScalar = v,
+        };
+
         /// <summary>Vacuum panel: cleanliness gained per second on an effort-1 floor.</summary>
         public static readonly NumberSetting VacuumPower = new NumberSetting
         {
@@ -362,8 +374,8 @@ namespace RobotVacuum.Sim
         /// <summary>Every Advanced switch, in screen order.</summary>
         public static readonly IReadOnlyList<SwitchSetting> Switches = new[] { LidarEnabled, FloorSensorEnabled, LoopClosure, LogDecisions };
 
-        /// <summary>The Vacuum panel's two numbers.</summary>
-        public static readonly IReadOnlyList<NumberSetting> VacuumNumbers = new[] { TargetMaxClean, VacuumPower };
+        /// <summary>The Vacuum panel's cleaning target, heatmap range and power.</summary>
+        public static readonly IReadOnlyList<NumberSetting> VacuumNumbers = new[] { TargetMaxClean, OverCoverageTargetScalar, VacuumPower };
 
         public const PoseCorrectionQuality DefaultCorrectionQuality = PoseCorrectionQuality.Balanced;
 

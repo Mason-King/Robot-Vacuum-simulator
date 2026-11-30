@@ -320,7 +320,6 @@ namespace RobotVacuum.Sim
                 log = new RunLog(RunFolder);
 
                 Runner = SimulationRunner.Start(Level, SimulationRunner.Options.From(Settings, Headless));
-
                 // Unset vacuum values keep the robot's own defaults; record what it actually ended up with.
                 Settings.ApplyVacuumTo(Runner.Robot, Runner.Battery);
                 Settings.RecordVacuumFrom(Runner.Robot, Runner.Battery);
@@ -596,7 +595,7 @@ namespace RobotVacuum.Sim
             {
                 try
                 {
-                    RunArtifacts.Write(grid.ToData(), RunFolder, result);
+                    RunArtifacts.Write(grid.ToData(), RunFolder, result, Settings.overCoverageTargetScalar);
                 }
                 catch (Exception ex)
                 {

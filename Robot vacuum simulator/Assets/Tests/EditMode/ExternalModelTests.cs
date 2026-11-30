@@ -175,11 +175,14 @@ namespace RobotVacuum.Tests
         {
             const float target = 2f;
 
-            // Cleanliness: 0 to target. Coverage: 0 to twice the target. OverCoverage: 0 to four times the target.
-            Assert.AreEqual(1f, HeatmapColors.Normalize(HeatmapMode.FloorCleanliness, 0f, 2f, target), 1e-5f);
+            // Both cleanliness views span 0 to the configured scalar; coverage spans 0 to twice the target.
+            Assert.AreEqual(0.5f, HeatmapColors.Normalize(HeatmapMode.FloorCleanliness, 0f, 2f, target, 2f), 1e-5f);
             Assert.AreEqual(0.5f, HeatmapColors.Normalize(HeatmapMode.FloorCoverage, 2f, 0f, target), 1e-5f);
-            Assert.AreEqual(0.25f, HeatmapColors.Normalize(HeatmapMode.FloorOverCoverage, 0f, 2f, target), 1e-5f);
-            Assert.AreEqual(1f, HeatmapColors.Normalize(HeatmapMode.FloorOverCoverage, 0f, 8f, target), 1e-5f);
+            Assert.AreEqual(0.5f, HeatmapColors.Normalize(HeatmapMode.FloorOverCoverage, 0f, 2f, target, 2f), 1e-5f);
+            Assert.AreEqual(1f, HeatmapColors.Normalize(HeatmapMode.FloorOverCoverage, 0f, 4f, target, 2f), 1e-5f);
+
+            Assert.AreEqual(0.25f, HeatmapColors.Normalize(HeatmapMode.FloorCleanliness, 0f, 2f, target, 4f), 1e-5f);
+            Assert.AreEqual(1f, HeatmapColors.Normalize(HeatmapMode.FloorCleanliness, 0f, 8f, target, 4f), 1e-5f);
 
             // Coverage reads dwell, the other two read cleanliness.
             Assert.AreEqual(0f, HeatmapColors.Normalize(HeatmapMode.FloorCoverage, 0f, 4f, target));
@@ -187,6 +190,58 @@ namespace RobotVacuum.Tests
 
             // Past the top of the range stays at the top.
             Assert.AreEqual(1f, HeatmapColors.Normalize(HeatmapMode.FloorCoverage, 100f, 0f, target));
+        }
+
+        [Test]
+        public void OverCoverage_UsesTheConfiguredEndpointAndPreservesWarmContrast()
+        {
+            const float target = 2f;
+            float endpoint = HeatmapDefaults.OverCoverageTargetScalar;
+
+            Assert.AreEqual(1f / endpoint, HeatmapColors.TargetPosition(HeatmapMode.FloorOverCoverage, endpoint), 1e-5f);
+            Assert.AreEqual(1f,
+                HeatmapColors.Normalize(HeatmapMode.FloorOverCoverage, 0f, target * endpoint, target, endpoint), 1e-5f);
+
+            var palette = HeatmapColors.Palette(HeatmapMode.FloorOverCoverage, endpoint);
+            int targetIndex = HeatmapColors.PaletteIndex(1f / endpoint);
+            int twiceTargetIndex = HeatmapColors.PaletteIndex(2f / endpoint);
+            Assert.AreNotEqual(palette[targetIndex], palette[twiceTargetIndex],
+                "The logarithmic warm ramp should distinguish early overcleaning at a high endpoint.");
+        }
+
+        [Test]
+        public void CleanlinessAndOvercoverageShareIndigoMaxPalette()
+        {
+            var cleanliness = HeatmapColors.Palette(HeatmapMode.FloorCleanliness, 2f);
+            var overcoverage = HeatmapColors.Palette(HeatmapMode.FloorOverCoverage, 2f);
+
+            CollectionAssert.AreEqual(overcoverage, cleanliness);
+            Assert.AreEqual(new Color32(74, 0, 130, 217), cleanliness[cleanliness.Length - 1]);
+        }
+
+        [Test]
+        public void EveryHeatmapModeHasIndigoMaximum()
+        {
+            foreach (HeatmapMode mode in System.Enum.GetValues(typeof(HeatmapMode)))
+            {
+                var palette = HeatmapColors.Palette(mode, 2f);
+                Assert.AreEqual(new Color32(74, 0, 130, 217), palette[palette.Length - 1], mode.ToString());
+            }
+        }
+
+        [Test]
+        public void TargetCleanUsesConfiguredPurpleColor()
+        {
+            foreach (HeatmapMode mode in new[] { HeatmapMode.FloorCleanliness, HeatmapMode.FloorOverCoverage })
+            {
+                var palette = HeatmapColors.Palette(mode, 2f);
+                int targetIndex = HeatmapColors.PaletteIndex(HeatmapColors.TargetPosition(mode, 2f));
+                Color32 targetColor = palette[targetIndex];
+
+                Assert.AreEqual(new Color32(75, 0, 130, targetColor.a), targetColor, mode.ToString());
+                Assert.AreEqual(targetColor,
+                    HeatmapColors.Evaluate(mode, 0f, 2f, 2f, 2f), mode + " exact target value");
+            }
         }
 
         [Test]
@@ -262,6 +317,7 @@ namespace RobotVacuum.Tests
 
             Assert.AreEqual(3, resolved.seed);
             Assert.AreEqual(HeatmapDefaults.TargetMaxClean, resolved.targetMaxClean, 1e-5f);
+            Assert.AreEqual(2f, resolved.overCoverageTargetScalar, 1e-5f);
             Assert.AreEqual(SimDefaults.CellSizeMeters, resolved.cellSizeMeters, 1e-6f);
             Assert.AreEqual(HeatmapDefaults.BaseVacuumPower, resolved.vacuumPower, 1e-5f);
         }
@@ -294,7 +350,10 @@ namespace RobotVacuum.Tests
         {
             var config = new RunConfig
             {
-                settings = new RunSettings { randomSeed = false, seed = 11, targetMaxClean = 4f }.Resolved(),
+                settings = new RunSettings
+                {
+                    randomSeed = false, seed = 11, targetMaxClean = 4f, overCoverageTargetScalar = 3.5f,
+                }.Resolved(),
                 headless = true,
                 startedUtc = "2026-10-22T00:00:00Z",
             };
@@ -303,6 +362,7 @@ namespace RobotVacuum.Tests
 
             Assert.AreEqual(11, read.settings.seed);
             Assert.AreEqual(4f, read.settings.targetMaxClean, 1e-5f);
+            Assert.AreEqual(3.5f, read.settings.overCoverageTargetScalar, 1e-5f);
             Assert.IsTrue(read.headless);
             Assert.AreEqual(SimDefaults.MaxSimulatedSeconds, read.maxSimulatedSeconds, 1e-3f);
         }

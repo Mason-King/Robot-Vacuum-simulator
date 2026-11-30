@@ -9,18 +9,18 @@ namespace RobotVacuum.Sim
     /// </summary>
     public enum HeatmapMode
     {
-        /// <summary>Cleanliness over 0 to target_max_clean, one cool-to-warm spectrum.</summary>
+        /// <summary>Cleanliness over 0 to the configured overcoverage maximum.</summary>
         FloorCleanliness = 0,
 
         /// <summary>Dwell over 0 to target_max_dwell. Cool up to 1x target_max_clean, warm beyond it.</summary>
         FloorCoverage = 1,
 
-        /// <summary>Cleanliness over 0 to OverCoverageTargetScalar x target_max_clean (4x). Cool up to 1x target_max_clean, warm beyond it.</summary>
+        /// <summary>Cleanliness over 0 to the configured overcoverage maximum.</summary>
         FloorOverCoverage = 2,
     }
 
     /// <summary>
-    /// EVERY TWEAKABLE HEATMAP / CLEANING VALUE LIVES IN THIS ONE FILE. Edit here and they apply everywhere
+    /// Heatmap defaults and palettes live here. Edit defaults here and they apply everywhere
     /// (live overlay, exported PNGs, and the analysis side, since all of them go through
     /// <see cref="HeatmapColors"/>). Only the heatmap mode is meant to be changed during a run; target_max_clean is set before a run and fixed for it.
     /// </summary>
@@ -39,18 +39,18 @@ namespace RobotVacuum.Sim
         public const float DwellTargetScalar = 2f;
 
         /// <summary>
-        /// The top of the OverCoverage range, as a multiple of target_max_clean. 4: the warm half of the colours spreads
-        /// from 1x to 4x the target, so cleaning well past the target still shows contrast instead of one block of red.
+        /// Default top of the OverCoverage and Cleanliness ranges, as a multiple of target_max_clean.
+        /// Users can change this per run; values below 1 are clamped to 1.
         /// </summary>
-        public const float OverCoverageTargetScalar = 4f;
+        public static float OverCoverageTargetScalar = 2f;
 
         /// <summary>Cleanliness gained per second of dwell on a floor with a cleaning effort of 1.</summary>
         public const float BaseVacuumPower = 1f;
 
         // ---- Opacity -----------------------------------------------------------------------------------
 
-        /// <summary>Opacity just above zero: very see-through. A value of exactly 0 is always fully clear.</summary>
-        public const float AlphaLow = 0.10f;
+        /// <summary>Opacity just above zero. A value of exactly 0 is always fully clear.</summary>
+        public const float AlphaLow = 0.14f;
 
         /// <summary>Opacity at the top of the range: mostly solid, but never fully opaque.</summary>
         public const float AlphaHigh = 0.85f;
@@ -61,30 +61,29 @@ namespace RobotVacuum.Sim
         /// </summary>
         public const bool OpacityPlateausAtTarget = false;
 
-        // ---- Colours (evenly spaced stops, left = low value, right = high value) -----------------------
+        // ---- Colours below target cleanliness (evenly spaced stops, left = low value, right = target) --
 
-        /// <summary>Floor Cleanliness: one spectrum from cool to warm.</summary>
-        public static readonly Color[] SingleSpectrum =
-        {
-            new Color(0.20f, 0.35f, 0.90f), // blue
-            new Color(0.15f, 0.80f, 0.85f), // cyan
-            new Color(0.96f, 0.84f, 0.29f), // yellow
-            new Color(0.90f, 0.26f, 0.29f), // red
-        };
-
-        /// <summary>Coverage and OverCoverage, from 0 up to 1x target_max_clean.</summary>
+        /// <summary>Cool colours followed by yellow, orange and red, ending at target_max_clean.</summary>
         public static readonly Color[] CoolSpectrum =
         {
-            new Color(0.20f, 0.35f, 0.90f), // blue
-            new Color(0.15f, 0.80f, 0.85f), // cyan
+            new Color(0.08f, 0.16f, 0.62f), // deep blue
+            new Color(0.10f, 0.34f, 0.90f), // blue
+            new Color(0.12f, 0.60f, 0.98f), // sky blue
+            new Color(0.18f, 0.82f, 0.96f), // cyan
+            new Color(0.48f, 0.90f, 0.98f), // ice blue
+            new Color(0.98f, 0.90f, 0.18f), // yellow
+            new Color(0.98f, 0.56f, 0.12f), // orange
+            new Color(0.90f, 0.16f, 0.20f), // red
+            new Color(0x4B / 255f, 0x00 / 255f, 0x82 / 255f), // true indigo after red
         };
 
-        /// <summary>Coverage and OverCoverage, from 1x target_max_clean up to the top of the range.</summary>
+        /// <summary>Coverage, Cleanliness and OverCoverage, from 1x target_max_clean up to the top of the range.</summary>
         public static readonly Color[] WarmSpectrum =
         {
-            new Color(0.96f, 0.84f, 0.29f), // yellow
-            new Color(0.96f, 0.58f, 0.22f), // orange
-            new Color(0.90f, 0.26f, 0.29f), // red
+            new Color(0.98f, 0.90f, 0.18f), // yellow
+            new Color(0.98f, 0.56f, 0.12f), // orange
+            new Color(0.90f, 0.16f, 0.20f), // red
+            new Color(0.29f, 0.00f, 0.51f), // indigo
         };
 
         /// <summary>The label to show in a mode picker.</summary>

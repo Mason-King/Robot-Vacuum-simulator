@@ -199,7 +199,7 @@ namespace RobotVacuum.LevelEditor
             AddSlider(panel, "Battery capacity", 10f, Battery.MaxCapacity, settings.batteryCapacity, VacuumSettings.FormatCapacity,
                 v => settings.batteryCapacity = v);
 
-            // Cleaning: typed, each with a "set to default" button (target_max_clean and the vacuum's power).
+            // Cleaning target, heatmap range, and vacuum power use typed values with reset-to-default buttons.
             Ui.Text(panel, "Cleaning", "le-field-label le-panel__gap");
             var cleaning = Ui.Div(panel, "le-setting-group");
             foreach (var number in AdvancedSettings.VacuumNumbers)

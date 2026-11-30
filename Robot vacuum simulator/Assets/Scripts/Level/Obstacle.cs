@@ -4,7 +4,8 @@ using UnityEngine;
 
 namespace RobotVacuum.Level
 {
-    public enum ObstacleKind { Sofa, Bed, Table, Chair, Cabinet, Box, Cat }
+    // Append new kinds to preserve the serialized numeric values of existing furniture.
+    public enum ObstacleKind { Sofa, Bed, Table, Chair, Cabinet, Box, Cat, Counter = 7, Stairs = 8 }
 
     /// <summary>
     /// A piece of furniture standing on the floor, as a rotated rectangle. Furniture that blocks the
@@ -91,6 +92,8 @@ namespace RobotVacuum.Level
             ObstacleKind.Table => new Vector2(1.4f, 0.8f),
             ObstacleKind.Chair => new Vector2(0.5f, 0.5f),
             ObstacleKind.Cabinet => new Vector2(1f, 0.45f),
+            ObstacleKind.Counter => new Vector2(1.8f, 0.6f),
+            ObstacleKind.Stairs => new Vector2(0.75f, 1.5f),
             ObstacleKind.Cat => new Vector2(0.42f, 0.5f),
             _ => new Vector2(0.6f, 0.6f),
         };
@@ -106,6 +109,8 @@ namespace RobotVacuum.Level
             ObstacleKind.Table => new Color(0.56f, 0.40f, 0.27f),
             ObstacleKind.Chair => new Color(0.66f, 0.50f, 0.33f),
             ObstacleKind.Cabinet => new Color(0.40f, 0.33f, 0.28f),
+            ObstacleKind.Counter => new Color(0.48f, 0.38f, 0.30f),
+            ObstacleKind.Stairs => new Color(0.45f, 0.32f, 0.22f),
             ObstacleKind.Cat => new Color(0.83f, 0.48f, 0.27f),
             _ => new Color(0.58f, 0.56f, 0.52f),
         };

@@ -126,7 +126,7 @@ namespace RobotVacuum.Level
     /// vacuum's starting point. Nothing here is grid-aligned.
     /// </summary>
     [CreateAssetMenu(menuName = "Robot Vacuum/Level", fileName = "NewLevel")]
-    public class LevelData : ScriptableObject
+    public class LevelData : ScriptableObject, ISerializationCallbackReceiver
     {
         [SerializeField] FloorPalette palette;
         [SerializeField] List<Room> rooms = new List<Room>();
@@ -156,6 +156,20 @@ namespace RobotVacuum.Level
 
         /// <summary>How far a doorway can sit from a wall edge and still cut it.</summary>
         public float DoorwaySnapDistance => Mathf.Max(wallThickness, 0.12f);
+
+        public void OnBeforeSerialize() { }
+
+        public void OnAfterDeserialize()
+        {
+            if (obstacles == null) return;
+
+            foreach (var obstacle in obstacles)
+            {
+                if (obstacle != null && obstacle.kind == ObstacleKind.Counter &&
+                    obstacle.name != null && obstacle.name.StartsWith("Stairs", StringComparison.Ordinal))
+                    obstacle.kind = ObstacleKind.Stairs;
+            }
+        }
 
         /// <summary>True when another doorway already cuts the specified room edge.</summary>
         public bool HasDoorwayOnWall(int roomIndex, int edge, int exceptDoorwayIndex = -1)
