@@ -1,0 +1,96 @@
+# Windows client - CI (requirements 3.10 and 3.2; C.14 tested releases)
+#
+# On every commit:  the full EditMode + PlayMode test suites (including the 3.2 collision suite)
+#                   ->  Windows client build (1.1.1), uploaded as the windows-client-<sha> artifact.
+# The cloud-headless workflow covers the Linux server build and Docker image; this one covers the primary client.
+#
+# Uses the same repository settings as cloud-headless.yml:
+#   secrets   UNITY_LICENSE, UNITY_EMAIL, UNITY_PASSWORD
+#   variables UNITY_CI_ENABLED = true
+
+name: Windows client
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+concurrency:
+  # head_ref for PRs, so a push and the PR run for the same branch share a group and don't both run.
+  group: windows-client-${{ github.head_ref || github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+env:
+  PROJECT_PATH: Robot vacuum simulator
+
+jobs:
+  tests:
+    name: All tests (${{ matrix.testMode }})
+    if: ${{ vars.UNITY_CI_ENABLED == 'true' }}
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      checks: write   # test-runner check run (only this job needs it)
+    strategy:
+      fail-fast: false
+      matrix:
+        testMode: [editmode, playmode]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          lfs: true
+      - uses: actions/cache@v4
+        with:
+          path: ${{ env.PROJECT_PATH }}/Library
+          key: Library-wintests-${{ matrix.testMode }}-${{ hashFiles(format('{0}/Packages/manifest.json', env.PROJECT_PATH), format('{0}/ProjectSettings/ProjectVersion.txt', env.PROJECT_PATH)) }}
+          restore-keys: Library-wintests-${{ matrix.testMode }}-
+      - uses: game-ci/unity-test-runner@v4
+        env:
+          UNITY_LICENSE: ${{ secrets.UNITY_LICENSE }}
+          UNITY_EMAIL: ${{ secrets.UNITY_EMAIL }}
+          UNITY_PASSWORD: ${{ secrets.UNITY_PASSWORD }}
+        with:
+          projectPath: ${{ env.PROJECT_PATH }}
+          testMode: ${{ matrix.testMode }}
+          artifactsPath: test-results-${{ matrix.testMode }}
+          # Fork PRs get a read-only token that can't create check runs; skip the check there (results are still uploaded).
+          githubToken: ${{ (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && secrets.GITHUB_TOKEN || '' }}
+          checkName: Unity tests (${{ matrix.testMode }})
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: test-results-${{ matrix.testMode }}
+          path: test-results-${{ matrix.testMode }}
+
+  windows-build:
+    name: Windows client build
+    needs: tests
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          lfs: true
+      - uses: actions/cache@v4
+        with:
+          path: ${{ env.PROJECT_PATH }}/Library
+          key: Library-win64-${{ hashFiles(format('{0}/Packages/manifest.json', env.PROJECT_PATH), format('{0}/ProjectSettings/ProjectVersion.txt', env.PROJECT_PATH)) }}
+          restore-keys: Library-win64-
+      - uses: game-ci/unity-builder@v4
+        env:
+          UNITY_LICENSE: ${{ secrets.UNITY_LICENSE }}
+          UNITY_EMAIL: ${{ secrets.UNITY_EMAIL }}
+          UNITY_PASSWORD: ${{ secrets.UNITY_PASSWORD }}
+        with:
+          projectPath: ${{ env.PROJECT_PATH }}
+          targetPlatform: StandaloneWindows64
+          buildName: RobotVacuum
+          buildMethod: RobotVacuum.EditorTools.WindowsBuild.BuildWindows
+          versioning: None
+      - uses: actions/upload-artifact@v4
+        with:
+          name: windows-client-${{ github.sha }}
+          path: build/StandaloneWindows64
+          retention-days: 14
