@@ -51,14 +51,17 @@ namespace RobotVacuum.LevelEditor
     }
 
     /// <summary>
-    /// One algorithm's results across a batch's seeds. <see cref="runs"/> holds every trial, failed ones included,
-    /// so each can be opened; the statistics use only the trials that succeeded (<see cref="succeeded"/>), the same
-    /// rule as the cloud's campaign_results.json, so both report the same numbers for the same runs (2.8).
+    /// One algorithm's results across a batch's seeds, or any other group of runs being compared.
+    /// <see cref="runs"/> holds every trial, failed ones included, so each can be opened; the statistics use only
+    /// the trials that succeeded (<see cref="succeeded"/>), the same rule as the cloud's campaign_results.json, so
+    /// both report the same numbers for the same runs (2.8).
     /// </summary>
     public sealed class AlgorithmSummary
     {
         /// <summary>The algorithm's <see cref="RunReport.AlgorithmKey"/>; runs are grouped by it.</summary>
         public string algorithmId;
+
+        /// <summary>The algorithm's name, or the group's when it isn't simply one algorithm.</summary>
         public string name;
         public List<RunReport> runs = new List<RunReport>();
 
@@ -110,23 +113,35 @@ namespace RobotVacuum.LevelEditor
             }
 
             var result = new List<AlgorithmSummary>(byAlgorithm.Values);
-            foreach (var group in result)
-            {
-                group.runs.Sort((a, b) => a.seed.CompareTo(b.seed));
-                group.succeeded = group.runs.FindAll(Succeeded);
-                group.failed = group.runs.Count - group.succeeded.Count;
-                var good = group.succeeded;
-                group.coverage = Summary.Of(good.ConvertAll(r => (double)r.coveragePercent));
-                group.seconds = Summary.Of(good.ConvertAll(r => (double)r.durationSeconds));
-                group.batteryUsed = Summary.Of(good.ConvertAll(r => (double)r.batteryUsed));
-                group.distance = Summary.Of(good.ConvertAll(r => (double)r.distanceMeters));
-                group.revisits = Summary.Of(good.ConvertAll(r => (double)r.revisitCount));
-                var reached = good.FindAll(r => r.timeTo90 >= 0f);
-                group.timeTo90 = Summary.Of(reached.ConvertAll(r => (double)r.timeTo90));
-            }
+            foreach (var group in result) Fill(group);
 
             result.Sort((a, b) => b.coverage.mean.CompareTo(a.coverage.mean));
             return result;
+        }
+
+        /// <summary>Statistics for any group of runs, named <paramref name="label"/>.</summary>
+        public static AlgorithmSummary SummariseGroup(string label, IEnumerable<RunReport> runs)
+        {
+            var group = new AlgorithmSummary { name = label };
+            group.runs.AddRange(runs);
+            if (group.runs.Count > 0) group.algorithmId = group.runs[0].AlgorithmKey;
+            Fill(group);
+            return group;
+        }
+
+        static void Fill(AlgorithmSummary group)
+        {
+            group.runs.Sort((a, b) => a.seed.CompareTo(b.seed));
+            group.succeeded = group.runs.FindAll(Succeeded);
+            group.failed = group.runs.Count - group.succeeded.Count;
+            var good = group.succeeded;
+            group.coverage = Summary.Of(good.ConvertAll(r => (double)r.coveragePercent));
+            group.seconds = Summary.Of(good.ConvertAll(r => (double)r.durationSeconds));
+            group.batteryUsed = Summary.Of(good.ConvertAll(r => (double)r.batteryUsed));
+            group.distance = Summary.Of(good.ConvertAll(r => (double)r.distanceMeters));
+            group.revisits = Summary.Of(good.ConvertAll(r => (double)r.revisitCount));
+            var reached = good.FindAll(r => r.timeTo90 >= 0f);
+            group.timeTo90 = Summary.Of(reached.ConvertAll(r => (double)r.timeTo90));
         }
 
         /// <summary>True for a run whose algorithm didn't fail; only these count toward the statistics.</summary>
@@ -199,6 +214,29 @@ namespace RobotVacuum.LevelEditor
             return curve;
         }
 
+        /// <summary>
+        /// The standard deviation of coverage across <paramref name="runs"/> at each point of <paramref name="mean"/>
+        /// (from <see cref="AverageCurve"/>, spanning <paramref name="duration"/>), for the band around the mean curve.
+        /// </summary>
+        public static float[] CurveSpread(IReadOnlyList<RunReport> runs, IReadOnlyList<float> mean, float duration)
+        {
+            var spread = new float[mean.Count];
+            if (runs.Count < 2 || mean.Count < 2 || duration <= 0f) return spread;
+
+            for (int i = 0; i < spread.Length; i++)
+            {
+                float t = duration * i / (spread.Length - 1);
+                double squares = 0;
+                foreach (var run in runs)
+                {
+                    double difference = CoverageAt(run, t) - mean[i];
+                    squares += difference * difference;
+                }
+                spread[i] = (float)Math.Sqrt(squares / runs.Count);
+            }
+            return spread;
+        }
+
         /// <summary>A run's coverage at simulated time <paramref name="t"/>, from its samples.</summary>
         public static float CoverageAt(RunReport run, float t)
         {
@@ -246,6 +284,16 @@ namespace RobotVacuum.LevelEditor
             if (sums == null) return null;
             for (int i = 0; i < sums.Length; i++) sums[i] = counts[i] > 0 ? sums[i] / counts[i] : -1f;
             return sums;
+        }
+
+        /// <summary>Encodes cleanliness 0–1 (or below 0 for no floor) as a base64 coverage map, the inverse of <see cref="DecodeMap"/>.</summary>
+        public static string EncodeMap(float[] values)
+        {
+            if (values == null) return null;
+            var bytes = new byte[values.Length];
+            for (int i = 0; i < values.Length; i++)
+                bytes[i] = values[i] < 0f ? (byte)255 : (byte)Mathf.RoundToInt(Mathf.Clamp01(values[i]) * 250f);
+            return Convert.ToBase64String(bytes);
         }
 
         /// <summary>Decodes a base64 coverage map: 0–250 → cleanliness 0–1, 255 → -1 (no floor).</summary>

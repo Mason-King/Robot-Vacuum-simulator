@@ -17,7 +17,10 @@ namespace RobotVacuum.LevelEditor
         public static void Show(OverlayLayer overlay, Action<string> imported)
         {
             var roots = CampaignImport.DefaultRoots();
-            var campaigns = CampaignImport.Find(roots, RunHistory.LoadAll());
+            // Imported campaigns move from the history into batch files (BatchArchive), so look in both.
+            var known = RunHistory.LoadAll();
+            foreach (var batch in BatchArchive.LoadAll()) known.AddRange(batch.Reports());
+            var campaigns = CampaignImport.Find(roots, known);
 
             var body = Ui.Div(null, "le-batch-setup");
             if (campaigns.Count == 0)

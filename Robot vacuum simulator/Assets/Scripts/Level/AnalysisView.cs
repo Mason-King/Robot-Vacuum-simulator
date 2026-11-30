@@ -11,12 +11,14 @@ using AlgorithmCatalog = RobotVacuum.Sim.Control.AlgorithmCatalog;
 namespace RobotVacuum.LevelEditor
 {
     /// <summary>
-    /// The start screen's Analysis page. On the left, every recorded run, with batch experiments grouped into
-    /// one entry. On the right, the selection's results. A single run shows its metrics, a replay you can
-    /// scrub through, coverage over time, per-room coverage and the log of settings changed mid-run. A batch
-    /// shows the same results interface aggregated over its trials: each algorithm's mean, variance and 95%
-    /// confidence interval on identical seeds, an averaged heatmap and an averaged coverage curve. Cloud and local
-    /// headless campaigns are brought in with Import results (<see cref="CampaignImport"/>) and shown the same way.
+    /// The start screen's Analysis page. On the left, every recorded run and batch experiment, each with a
+    /// box to pick it for comparison. On the right, the selection's results, or the comparison of the picked
+    /// runs. A single run shows its metrics, a replay you can scrub through, coverage over time, per-room
+    /// coverage and the log of settings changed mid-run. A batch shows each algorithm's mean, variance and
+    /// 95% confidence interval on identical seeds, an averaged heatmap and an averaged coverage curve. The
+    /// comparison pools the picked runs per algorithm (or keeps each pick apart), ranks them on a chosen
+    /// metric and says whether the leader is clearly best. Cloud and local headless campaigns are brought in with
+    /// Import results (<see cref="CampaignImport"/>) and shown, and compared, the same way as batches.
     /// </summary>
     public sealed class AnalysisView : VisualElement
     {
@@ -27,10 +29,16 @@ namespace RobotVacuum.LevelEditor
         readonly VisualElement clearButton;
         readonly VisualElement reportButton;
         List<RunReport> runs = new List<RunReport>();
+        List<BatchResult> batches = new List<BatchResult>();
         RunReport selectedRun;
-        string selectedBatch;
+        BatchResult selectedBatch;
         string batchAlgorithm;
-        bool compareAllLevels;
+
+        // Runs and batches picked for comparison, by id, and how the comparison is shown.
+        readonly HashSet<string> picked = new HashSet<string>();
+        bool comparing;
+
+        // The selected batch's statistical report (ComparativeReport), kept while the batch stays selected.
         int reportMetric;
         ComparativeReport cachedReport;
         string cachedReportKey;
@@ -51,10 +59,10 @@ namespace RobotVacuum.LevelEditor
 
             var header = Ui.PageHeader(this, "Analysis", "Start screen", () => BackRequested?.Invoke(), out subtitle);
             var folder = Ui.Button(header, "Data folder", IconKind.Save,
-                () => FloorPlanFiles.Reveal(Path.GetDirectoryName(RunHistory.DataFolderFor("x"))), "le-btn--ghost");
-            Ui.Tooltip(folder, "Open the folder holding every run's telemetry CSVs, replays and summaries");
+                () => FloorPlanFiles.Reveal(Application.persistentDataPath), "le-btn--ghost");
+            Ui.Tooltip(folder, "Open the folder holding every run's telemetry CSVs and replays, and each batch's results file and CSV");
             reportButton = Ui.Button(header, "Full report", IconKind.Chart, ExportFullReport, "le-btn--ghost");
-            Ui.Tooltip(reportButton, "Compare every recorded run across algorithms and conditions with significance tests, and save the report (Markdown + CSV)");
+            Ui.Tooltip(reportButton, "Compare every recorded run and batch trial across algorithms and conditions with significance tests, and save the report (Markdown + CSV)");
             var import = Ui.Button(header, "Import results", IconKind.Plus, () => CampaignImportView.Show(overlay, Reload), "le-btn--ghost");
             Ui.Tooltip(import, "Bring in a cloud campaign fetched with vacuumctl, or a local headless campaign");
             clearButton = Ui.Button(header, "Clear history", IconKind.Trash, ConfirmClear, "le-btn--ghost");
@@ -72,47 +80,64 @@ namespace RobotVacuum.LevelEditor
 
         void Reload(string focusId)
         {
+            // Batches first: loading them moves any batch trials still in the run history into batch files.
+            batches = BatchArchive.LoadAll();
             runs = RunHistory.LoadAll();
             selectedRun = null;
             selectedBatch = null;
+            picked.RemoveWhere(id => !runs.Exists(run => run.id == id) && !batches.Exists(batch => batch.batchId == id));
+            if (picked.Count == 0) comparing = false;
 
-            if (!string.IsNullOrEmpty(focusId) && runs.Exists(run => run.batchId == focusId)) SelectBatch(focusId);
+            var focusedBatch = batches.Find(batch => batch.batchId == focusId);
+            if (focusedBatch != null) SelectBatch(focusedBatch);
             else selectedRun = runs.Find(run => run.id == focusId);
 
-            if (selectedRun == null && selectedBatch == null && runs.Count > 0)
+            if (selectedRun == null && selectedBatch == null)
             {
-                if (runs[0].IsBatch) SelectBatch(runs[0].batchId);
-                else selectedRun = runs[0];
+                var newest = Entries();
+                if (newest.Count > 0)
+                {
+                    if (newest[0].batch != null) SelectBatch(newest[0].batch);
+                    else selectedRun = newest[0].single;
+                }
             }
 
-            int batches = 0;
-            var seen = new HashSet<string>();
-            foreach (var run in runs)
-                if (run.IsBatch && seen.Add(run.batchId)) batches++;
-            subtitle.text = $"{(runs.Count == 1 ? "1 recorded run" : $"{runs.Count} recorded runs")}" +
-                            (batches > 0 ? $" · {batches} batch{(batches == 1 ? "" : "es")}" : string.Empty);
-            Ui.SetVisible(clearButton, runs.Count > 0);
-            Ui.SetVisible(reportButton, runs.Count > 0);
+            int trials = 0;
+            foreach (var batch in batches) trials += batch.trials.Count;
+            subtitle.text = $"{(runs.Count == 1 ? "1 run" : $"{runs.Count} runs")}" +
+                            (batches.Count > 0 ? $" · {batches.Count} batch{(batches.Count == 1 ? "" : "es")} of {trials} trials" : string.Empty) +
+                            " · tick runs on one floor plan to compare them";
+            Ui.SetVisible(clearButton, runs.Count > 0 || batches.Count > 0);
+            Ui.SetVisible(reportButton, runs.Count > 0 || batches.Count > 0);
             cachedReport = null;
             Rebuild();
         }
 
-        void SelectBatch(string batchId)
+        /// <summary>Single runs and batches together, newest first.</summary>
+        List<CompareSource> Entries()
         {
-            selectedBatch = batchId;
-            selectedRun = null;
-            var members = BatchRuns(batchId);
-            var summaries = BatchStats.Summarise(members);
-            if (summaries.Count > 0 && !summaries.Exists(s => s.algorithmId == batchAlgorithm)) batchAlgorithm = summaries[0].algorithmId;
+            var entries = new List<CompareSource>(runs.Count + batches.Count);
+            foreach (var run in runs) entries.Add(CompareSource.Of(run));
+            foreach (var batch in batches) entries.Add(CompareSource.Of(batch));
+            entries.Sort((a, b) => FinishedAt(b).CompareTo(FinishedAt(a)));
+            return entries;
         }
 
-        List<RunReport> BatchRuns(string batchId) => runs.FindAll(run => run.batchId == batchId);
+        static DateTime FinishedAt(CompareSource source) => source.single != null ? source.single.FinishedAt : source.batch.FinishedAt;
+
+        void SelectBatch(BatchResult batch)
+        {
+            selectedBatch = batch;
+            selectedRun = null;
+            if (batch.algorithms.Count > 0 && batch.Algorithm(batchAlgorithm) == null)
+                batchAlgorithm = BatchStats.Summarise(batch.Reports())[0].algorithmId;
+        }
 
         void Rebuild()
         {
             body.Clear();
 
-            if (runs.Count == 0)
+            if (runs.Count == 0 && batches.Count == 0)
             {
                 var empty = Ui.Div(body, "le-empty le-analysis__empty");
                 var icon = new IconElement(IconKind.Chart);
@@ -127,17 +152,16 @@ namespace RobotVacuum.LevelEditor
                 return;
             }
 
-            var list = new ScrollView(ScrollViewMode.Vertical);
-            list.AddToClassList("le-analysis__list");
-            list.horizontalScrollerVisibility = ScrollerVisibility.Hidden;
-            body.Add(list);
+            var side = Ui.Div(body, "le-analysis__list");
+            BuildCompareBar(side);
 
-            var listedBatches = new HashSet<string>();
-            foreach (var run in runs)
-            {
-                if (!run.IsBatch) list.Add(BuildRunRow(run));
-                else if (listedBatches.Add(run.batchId)) list.Add(BuildBatchRow(run.batchId));
-            }
+            var list = new ScrollView(ScrollViewMode.Vertical);
+            list.AddToClassList("le-analysis__scroll");
+            list.horizontalScrollerVisibility = ScrollerVisibility.Hidden;
+            side.Add(list);
+
+            foreach (var entry in Entries())
+                list.Add(entry.batch != null ? BuildBatchRow(entry.batch) : BuildRunRow(entry.single));
 
             var detail = new ScrollView(ScrollViewMode.Vertical);
             detail.AddToClassList("le-analysis__detail");
@@ -145,23 +169,93 @@ namespace RobotVacuum.LevelEditor
             body.Add(detail);
 
             var column = Ui.Div(detail, "le-page__column le-page__column--wide");
-            if (selectedBatch != null)
-            {
-                BuildBatchDetail(column, BatchRuns(selectedBatch));
-            }
-            else if (selectedRun != null)
-            {
-                BuildRunDetail(column, selectedRun);
-                BuildComparison(Ui.Div(column, "le-panel"));
-            }
+            if (comparing && picked.Count > 0) BuildCompare(column);
+            else if (selectedBatch != null) BuildBatchDetail(column, selectedBatch);
+            else if (selectedRun != null) BuildRunDetail(column, selectedRun);
         }
 
         // ---------------------------------------------------------------- list
 
+        /// <summary>The bar above the list: which floor plan is being compared, how much is ticked, and Compare.</summary>
+        void BuildCompareBar(VisualElement side)
+        {
+            var bar = Ui.Div(side, "le-analysis__compare-bar");
+            var sources = PickedSources();
+            var text = Ui.Div(bar, "le-analysis__compare-text");
+
+            if (sources.Count == 0)
+            {
+                Ui.Text(text, "Tick runs or batches on one floor plan to compare them", "le-analysis__compare-hint");
+                return;
+            }
+
+            int runCount = 0;
+            foreach (var source in sources) runCount += source.RunCount;
+            Ui.Text(text, sources[0].LevelName, "le-analysis__compare-plan");
+            Ui.Text(text, $"{sources.Count} picked · {(runCount == 1 ? "1 run" : $"{runCount} runs")}", "le-analysis__compare-hint");
+
+            Ui.IconButton(bar, IconKind.Close, "Untick everything", () =>
+            {
+                picked.Clear();
+                comparing = false;
+                Rebuild();
+            }, "le-btn--ghost le-btn--small");
+
+            if (!comparing)
+            {
+                var compare = Ui.Button(bar, "Compare", IconKind.Chart, () =>
+                {
+                    comparing = true;
+                    Rebuild();
+                }, "le-btn--primary le-analysis__compare-button");
+                Ui.Tooltip(compare, "Rank the ticked runs and batches, per algorithm");
+            }
+        }
+
+        /// <summary>The floor plan the current picks are on, or null when nothing is picked.</summary>
+        string PickedPlan()
+        {
+            var sources = PickedSources();
+            return sources.Count > 0 ? sources[0].PlanKey : null;
+        }
+
+        /// <summary>The box that ticks a row for comparison, without opening it. Rows on another floor plan than the picks can't be ticked.</summary>
+        VisualElement PickBox(VisualElement row, CompareSource source)
+        {
+            string id = source.Id;
+            bool on = picked.Contains(id);
+            string plan = PickedPlan();
+            bool allowed = on || plan == null || plan == source.PlanKey;
+
+            var box = Ui.Div(row, "le-run-row__check");
+            if (on)
+            {
+                box.AddToClassList("le-run-row__check--on");
+                box.Add(new IconElement(IconKind.Check));
+            }
+            if (!allowed) box.AddToClassList("le-run-row__check--off");
+            Ui.Tooltip(box, on ? "Take out of the comparison"
+                : allowed ? "Add to the comparison"
+                : "Only runs on the same floor plan can be compared. Untick the current picks to compare this plan instead.");
+
+            // Handled here and stopped, so ticking doesn't also open the row.
+            box.RegisterCallback<PointerDownEvent>(evt =>
+            {
+                evt.StopPropagation();
+                if (!allowed) return;
+                if (!picked.Remove(id)) picked.Add(id);
+                if (picked.Count == 0) comparing = false;
+                Rebuild();
+            });
+            box.RegisterCallback<PointerUpEvent>(evt => evt.StopPropagation());
+            return box;
+        }
+
         VisualElement BuildRunRow(RunReport run)
         {
             var row = Ui.Div(null, "le-run-row");
-            if (run == selectedRun) row.AddToClassList("le-run-row--selected");
+            if (!comparing && run == selectedRun) row.AddToClassList("le-run-row--selected");
+            PickBox(row, CompareSource.Of(run));
 
             var text = Ui.Div(row, "le-run-row__text");
             Ui.Text(text, run.levelName, "le-run-row__title");
@@ -173,89 +267,113 @@ namespace RobotVacuum.LevelEditor
             {
                 selectedRun = run;
                 selectedBatch = null;
+                comparing = false;
                 Rebuild();
             }));
             return row;
         }
 
-        VisualElement BuildBatchRow(string batchId)
+        VisualElement BuildBatchRow(BatchResult batch)
         {
-            var members = BatchRuns(batchId);
-            var summaries = BatchStats.Summarise(members);
-            var first = members[0];
-
             var row = Ui.Div(null, "le-run-row le-run-row--batch");
-            if (batchId == selectedBatch) row.AddToClassList("le-run-row--selected");
+            if (!comparing && batch == selectedBatch) row.AddToClassList("le-run-row--selected");
+            PickBox(row, CompareSource.Of(batch));
 
             var icon = new IconElement(IconKind.Chart);
             icon.AddToClassList("le-run-row__icon");
             row.Add(icon);
 
+            var summaries = BatchStats.Summarise(batch.Reports());
             var text = Ui.Div(row, "le-run-row__text");
-            if (first.IsImported)
-            {
-                Ui.Text(text, $"{first.SourceLabel} · {first.campaignName}", "le-run-row__title");
-                Ui.Text(text, $"{first.levelName} · {first.configuration} · {summaries.Count} algorithm(s) · {members.Count} runs · {FormatWhen(first.FinishedAt)}",
-                    "le-run-row__meta");
-            }
-            else
-            {
-                Ui.Text(text, $"Batch · {first.levelName}", "le-run-row__title");
-                Ui.Text(text, $"{summaries.Count} algorithm(s) · {members.Count} runs · {FormatWhen(first.FinishedAt)}", "le-run-row__meta");
-            }
+            Ui.Text(text, batch.Title, "le-run-row__title");
+            Ui.Text(text, (batch.IsImported ? $"{batch.levelName} · {batch.configuration} · " : string.Empty) +
+                          $"{summaries.Count} algorithm(s) · {batch.trials.Count} runs · {FormatWhen(batch.FinishedAt)}", "le-run-row__meta");
             if (summaries.Count > 0)
                 Ui.Text(row, $"{summaries[0].coverage.mean:0.0}%",
                     $"le-run-row__value le-tone-text--{CoverageTone((float)summaries[0].coverage.mean)}");
 
             row.AddManipulator(new Clickable(() =>
             {
-                SelectBatch(batchId);
+                SelectBatch(batch);
+                comparing = false;
                 Rebuild();
             }));
             return row;
         }
 
+        // ---------------------------------------------------------------- comparison
+
+        /// <summary>The picked runs and batches, in list order.</summary>
+        List<CompareSource> PickedSources() => Entries().FindAll(entry => picked.Contains(entry.Id));
+
+        /// <summary>The comparison of the picked runs and batches (<see cref="ComparisonView"/>).</summary>
+        void BuildCompare(VisualElement column)
+        {
+            var view = new ComparisonView(overlay, palette, PickedSources(), LoadLevelFor);
+            view.PickRemoved += id =>
+            {
+                picked.Remove(id);
+                if (picked.Count == 0) comparing = false;
+                Rebuild();
+            };
+            view.RunOpened += run =>
+            {
+                if (run.IsBatch) OpenTrial(run);
+                else
+                {
+                    selectedRun = run;
+                    selectedBatch = null;
+                    comparing = false;
+                    Rebuild();
+                }
+            };
+            column.Add(view);
+        }
+
         // ---------------------------------------------------------------- batch
 
-        void BuildBatchDetail(VisualElement column, List<RunReport> members)
+        void BuildBatchDetail(VisualElement column, BatchResult batch)
         {
+            var members = batch.Reports();
             if (members.Count == 0) return;
-            var first = members[0];
             var summaries = BatchStats.Summarise(members);
-
-            int minSeed = int.MaxValue, maxSeed = int.MinValue;
-            foreach (var run in members)
-            {
-                minSeed = Math.Min(minSeed, run.seed);
-                maxSeed = Math.Max(maxSeed, run.seed);
-            }
 
             var panel = Ui.Div(column, "le-panel");
             var header = Ui.Div(panel, "le-panel__header");
             var titles = Ui.Div(header, "le-panel__titles");
-            if (first.IsImported)
+            if (batch.IsImported)
             {
-                Ui.Text(titles, $"{first.SourceLabel} campaign · {first.campaignName}", "le-panel__title");
-                Ui.Text(titles, $"{first.levelName} · configuration {first.configuration} · {first.FinishedAt:d MMM yyyy, HH:mm} · " +
-                                $"{members.Count} runs · seeds {minSeed}–{maxSeed}", "le-panel__text");
+                Ui.Text(titles, $"{batch.SourceLabel} campaign · {batch.campaignName}", "le-panel__title");
+                Ui.Text(titles, $"{batch.levelName} · configuration {batch.configuration} · {batch.FinishedAt:d MMM yyyy, HH:mm} · " +
+                                $"{members.Count} runs · seeds {batch.MinSeed}–{batch.MaxSeed}", "le-panel__text");
             }
             else
             {
-                Ui.Text(titles, $"Batch experiment · {first.levelName}", "le-panel__title");
-                Ui.Text(titles, $"{first.FinishedAt:d MMM yyyy, HH:mm} · {members.Count} runs · seeds {minSeed}–{maxSeed}" +
-                                (first.headless ? " · headless" : string.Empty), "le-panel__text");
+                Ui.Text(titles, $"Batch experiment · {batch.levelName}", "le-panel__title");
+                Ui.Text(titles, $"{batch.FinishedAt:d MMM yyyy, HH:mm} · {members.Count} runs · seeds {batch.MinSeed}–{batch.MaxSeed}" +
+                                (batch.headless ? " · headless" : string.Empty), "le-panel__text");
             }
-            if (!string.IsNullOrEmpty(first.levelPath) && File.Exists(first.levelPath))
-                Ui.IconButton(header, IconKind.Pen, "Open in level editor", () => EditRequested?.Invoke(first.levelPath),
+
+            var compare = Ui.Button(header, "Compare", IconKind.Chart, () =>
+            {
+                // A comparison is on one floor plan, so picks on another plan make way for this batch.
+                if (PickedPlan() != CompareSource.Of(batch).PlanKey) picked.Clear();
+                picked.Add(batch.batchId);
+                comparing = true;
+                Rebuild();
+            }, "le-btn--ghost");
+            Ui.Tooltip(compare, "Add this batch to the comparison and open it. Tick other runs or batches to compare against them.");
+            if (!string.IsNullOrEmpty(batch.levelPath) && File.Exists(batch.levelPath))
+                Ui.IconButton(header, IconKind.Pen, "Open in level editor", () => EditRequested?.Invoke(batch.levelPath),
                     "le-btn--ghost le-btn--small");
             Ui.IconButton(header, IconKind.Save, "Export every trial and the statistics as CSV, to check or analyse them elsewhere",
-                () => ExportCsv(members), "le-btn--ghost le-btn--small");
-            Ui.IconButton(header, IconKind.Trash, "Delete this batch", () => ConfirmDelete(selectedBatch, $"the batch on {first.levelName}"),
+                () => ExportCsv(batch), "le-btn--ghost le-btn--small");
+            Ui.IconButton(header, IconKind.Trash, "Delete this batch", () => ConfirmDeleteBatch(batch),
                 "le-btn--ghost le-btn--small");
 
             Ui.Text(panel, "PER-ALGORITHM STATISTICS · IDENTICAL SEEDS", "le-section__title");
             BuildStatsTable(panel, summaries);
-            BuildSignificancePanel(column, members, first.levelName);
+            BuildSignificancePanel(column, batch);
 
             // Coverage bars with the confidence interval as an error bar (|—|), so overlaps read at a glance. No error bar
             // when there is no interval: one run, or every run identical (a deterministic algorithm on fixed seeds).
@@ -270,16 +388,8 @@ namespace RobotVacuum.LevelEditor
                 double mean = summary.coverage.mean, ci = summary.coverage.ci95;
                 fill.style.width = Length.Percent(Mathf.Clamp((float)mean, 0f, 100f));
 
-                bool hasInterval = summary.coverage.count >= 2 && !double.IsNaN(ci) && !double.IsInfinity(ci) && ci >= 0.05;
-                if (hasInterval)
-                {
-                    var whisker = Ui.Div(track, "le-compare-row__ci");
-                    Ui.Div(whisker, "le-compare-row__ci-line");
-                    float low = Mathf.Clamp((float)(mean - ci), 0f, 100f);
-                    float high = Mathf.Clamp((float)(mean + ci), 0f, 100f);
-                    whisker.style.left = Length.Percent(low);
-                    whisker.style.width = Length.Percent(Mathf.Max(0.4f, high - low));
-                }
+                bool hasInterval = HasInterval(summary.coverage) && ci >= 0.05;
+                if (hasInterval) ErrorBar(track, mean - ci, mean + ci, 100);
 
                 Ui.Text(row, hasInterval ? $"{mean:0.0}% ± {ci:0.0}" : $"{mean:0.0}%", "le-compare-row__value le-compare-row__value--ci");
             }
@@ -303,24 +413,22 @@ namespace RobotVacuum.LevelEditor
             };
             mapPanel.Add(picker);
 
+            var averages = batch.Algorithm(chosen.algorithmId);
             var level = LoadLevelFor(chosen.runs);
-            var averaged = BatchStats.AverageMap(chosen.runs, out var shape);
-            if (level != null && averaged != null)
+            var map = averages != null ? BatchStats.DecodeMap(averages.map, batch.mapWidth * batch.mapHeight) : null;
+            if (level != null && map != null)
             {
-                var map = new FloorMapView(level, palette);
-                map.AddToClassList("le-analysis__map");
-                map.SetCoverage(averaged, shape.mapWidth, shape.mapHeight, shape.mapRect);
-                mapPanel.Add(map);
+                var view = new FloorMapView(level, palette);
+                view.AddToClassList("le-analysis__map");
+                view.SetCoverage(map, batch.mapWidth, batch.mapHeight, batch.mapRect);
+                mapPanel.Add(view);
                 Ui.Text(mapPanel, "Blue is floor cleaned in every run; red is floor left dirty.", "le-empty-hint");
             }
             else Ui.Text(mapPanel, "No coverage maps were saved for these runs.", "le-empty-hint");
 
-            // Only runs that recorded a coverage timeline: a run imported from its numbers alone would count its final
-            // coverage from the first second.
-            var timed = chosen.runs.FindAll(r => r.coverageSamples != null && r.coverageSamples.Count > 0);
-            var curve = BatchStats.AverageCurve(timed, 120, out float duration);
             Ui.Text(mapPanel, "MEAN COVERAGE OVER TIME", "le-section__title le-analysis__chart-title");
-            mapPanel.Add(new CoverageChart(curve, duration));
+            if (averages != null && averages.curve.Count > 1) mapPanel.Add(new CoverageChart(averages.curve, averages.curveDuration));
+            else Ui.Text(mapPanel, "These runs were imported without their coverage timelines.", "le-empty-hint");
 
             BuildBatchRoomTable(column, chosen);
 
@@ -336,18 +444,40 @@ namespace RobotVacuum.LevelEditor
                               (string.IsNullOrEmpty(run.failure) ? string.Empty : $" · algorithm failed{(string.IsNullOrEmpty(run.failureKind) ? "" : $" ({run.failureKind})")}"), "le-run-row__meta");
                 Ui.Text(row, $"{run.coveragePercent:0.0}%", $"le-run-row__value le-tone-text--{CoverageTone(run.coveragePercent)}");
                 var captured = run;
-                row.AddManipulator(new Clickable(() =>
-                {
-                    selectedRun = captured;
-                    selectedBatch = null;
-                    Rebuild();
-                }));
+                row.AddManipulator(new Clickable(() => OpenTrial(captured)));
             }
         }
 
+        /// <summary>Opens one batch trial in full, from the report saved in its data folder.</summary>
+        void OpenTrial(RunReport trial)
+        {
+            var full = BatchArchive.LoadTrial(trial.dataFolder);
+            if (full == null)
+            {
+                overlay.Toast("This trial's saved data is gone, so it can't be opened.");
+                return;
+            }
+
+            // The batch's record of what was run wins: an imported trial's own summary.json predates the import.
+            full.id = trial.id;
+            full.batchId = trial.batchId;
+            full.algorithmId = trial.algorithmId;
+            full.algorithmName = trial.algorithmName;
+            full.seed = trial.seed;
+            full.failure = trial.failure;
+            full.source = trial.source;
+            full.campaignName = trial.campaignName;
+            full.configuration = trial.configuration;
+            if (string.IsNullOrEmpty(full.levelName)) full.levelName = trial.levelName;
+            selectedRun = full;
+            selectedBatch = null;
+            comparing = false;
+            Rebuild();
+        }
+
         /// <summary>
-        /// Requirement 2.8: for each algorithm, the mean, sample variance, standard deviation and 95% confidence
-        /// interval of coverage, time and battery used, over the trials that succeeded. Then the other measures.
+        /// Requirement 2.8: for each algorithm (or compared group), the mean, sample variance, standard deviation and
+        /// 95% confidence interval of coverage, time and battery used, over the trials that succeeded. Then the other measures.
         /// </summary>
         void BuildStatsTable(VisualElement parent, List<AlgorithmSummary> summaries)
         {
@@ -366,7 +496,7 @@ namespace RobotVacuum.LevelEditor
 
             Ui.Text(parent, "Variance is the sample variance (n − 1) across seeds and SD its square root. The 95% confidence interval " +
                             "is for the mean, using Student's t with n − 1 degrees of freedom. Time is simulated seconds; battery is " +
-                            "in work units. Failed runs are listed below but left out of the statistics.", "le-empty-hint");
+                            "in work units. Failed runs are listed but left out of the statistics.", "le-empty-hint");
 
             var more = Ui.Div(parent, "le-table le-panel__gap");
             var moreHead = Ui.Div(more, "le-table__row le-table__row--head");
@@ -375,7 +505,8 @@ namespace RobotVacuum.LevelEditor
             foreach (var s in summaries)
             {
                 var row = Ui.Div(more, "le-table__row");
-                Ui.Text(row, s.Label, "le-table__cell le-table__cell--strong");
+                var name = Ui.Text(row, s.Label, "le-table__cell le-table__cell--strong");
+                Ui.Tooltip(name, s.Label);
                 Ui.Text(row, s.distance.count > 0 ? Ui.FormatLength((float)s.distance.mean) : "—", "le-table__cell");
                 Ui.Text(row, s.revisits.count > 0 ? $"{s.revisits.mean:0}" : "—", "le-table__cell");
                 Ui.Text(row, s.timeTo90.count > 0 ? $"{VacuumSettings.FormatDuration((float)s.timeTo90.mean)} ({s.timeTo90.count}/{s.succeeded.Count})" : "never",
@@ -386,7 +517,8 @@ namespace RobotVacuum.LevelEditor
         static void StatsRow(VisualElement table, string algorithm, string measure, string runs, Summary summary, string format)
         {
             var row = Ui.Div(table, "le-table__row");
-            Ui.Text(row, algorithm, "le-table__cell le-table__cell--strong");
+            var name = Ui.Text(row, algorithm, "le-table__cell le-table__cell--strong");
+            if (!string.IsNullOrEmpty(algorithm)) Ui.Tooltip(name, algorithm);
             Ui.Text(row, measure, "le-table__cell");
             Ui.Text(row, runs, "le-table__cell");
             if (summary.count == 0)
@@ -400,15 +532,29 @@ namespace RobotVacuum.LevelEditor
             Ui.Text(row, summary.count > 1 ? $"{summary.Low.ToString(format)} – {summary.High.ToString(format)}" : "needs 2+ runs", "le-table__cell");
         }
 
-        void ExportCsv(List<RunReport> members)
+        /// <summary>True when a summary has a confidence interval worth drawing: two or more runs that didn't all come out the same.</summary>
+        internal static bool HasInterval(Summary summary) =>
+            summary.count >= 2 && !double.IsNaN(summary.ci95) && !double.IsInfinity(summary.ci95) && summary.ci95 > 0;
+
+        /// <summary>An error bar (|—|) from <paramref name="low"/> to <paramref name="high"/> on a track that spans 0 to <paramref name="scale"/>.</summary>
+        internal static void ErrorBar(VisualElement track, double low, double high, double scale)
         {
-            var first = members[0];
-            string name = first.IsImported ? $"{first.campaignName} {first.levelName} {first.configuration}" : $"batch {first.levelName}";
+            var whisker = Ui.Div(track, "le-compare-row__ci");
+            Ui.Div(whisker, "le-compare-row__ci-line");
+            float from = Mathf.Clamp((float)(low / scale * 100), 0f, 100f);
+            float to = Mathf.Clamp((float)(high / scale * 100), 0f, 100f);
+            whisker.style.left = Length.Percent(from);
+            whisker.style.width = Length.Percent(Mathf.Max(0.4f, to - from));
+        }
+
+        void ExportCsv(BatchResult batch)
+        {
+            string name = batch.IsImported ? $"{batch.campaignName} {batch.levelName} {batch.configuration}" : $"batch {batch.levelName}";
             try
             {
                 string path = FloorPlanFiles.PickSavePath("Export batch results", name, "csv");
                 if (path == null) return;
-                File.WriteAllText(path, BatchStats.ToCsv(members));
+                File.WriteAllText(path, BatchStats.ToCsv(batch.Reports()));
                 overlay.Toast($"Saved to {path}", "Show", () => FloorPlanFiles.Reveal(Path.GetDirectoryName(path)));
             }
             catch (Exception exception)
@@ -419,12 +565,14 @@ namespace RobotVacuum.LevelEditor
 
         // ---------------------------------------------------------------- comparative report
 
-        ComparativeReport BatchReport(List<RunReport> members, string levelName)
+        /// <summary>The batch's statistical report, built once per batch (and per ML-assisted setting).</summary>
+        ComparativeReport BatchReport(BatchResult batch)
         {
-            string key = $"{selectedBatch}|{members.Count}|{ComparativeReport.AssistedEnabled}";
+            var members = batch.Reports();
+            string key = $"{batch.batchId}|{members.Count}|{ComparativeReport.AssistedEnabled}";
             if (cachedReport == null || cachedReportKey != key)
             {
-                cachedReport = ComparativeReport.Build(members, ComparativeReport.BatchOptions(levelName));
+                cachedReport = ComparativeReport.Build(members, ComparativeReport.BatchOptions(batch.levelName));
                 cachedReportKey = key;
             }
             return cachedReport;
@@ -434,10 +582,10 @@ namespace RobotVacuum.LevelEditor
         /// Significance tests between the batch's algorithms on a chosen metric, the auto-generated summary and,
         /// when switched on, the ML-assisted findings: anomalous trials and outcome clusters.
         /// </summary>
-        void BuildSignificancePanel(VisualElement column, List<RunReport> members, string levelName)
+        void BuildSignificancePanel(VisualElement column, BatchResult batch)
         {
-            var report = BatchReport(members, levelName);
-            string batchId = selectedBatch;
+            var report = BatchReport(batch);
+            string batchId = batch.batchId;
 
             var panel = Ui.Div(column, "le-panel");
             var header = Ui.Div(panel, "le-panel__header");
@@ -549,9 +697,14 @@ namespace RobotVacuum.LevelEditor
                 var captured = anomaly.run;
                 row.AddManipulator(new Clickable(() =>
                 {
-                    selectedRun = captured;
-                    selectedBatch = null;
-                    Rebuild();
+                    if (captured.IsBatch) OpenTrial(captured);
+                    else
+                    {
+                        selectedRun = captured;
+                        selectedBatch = null;
+                        comparing = false;
+                        Rebuild();
+                    }
                 }));
             }
             if (findings.anomalies.Count > 6) Ui.Text(panel, $"…and {findings.anomalies.Count - 6} more in the exported report.", "le-empty-hint");
@@ -563,15 +716,34 @@ namespace RobotVacuum.LevelEditor
             Ui.Text(panel, "Exploratory: these point at runs worth replaying. They are not significance tests.", "le-empty-hint");
         }
 
-        /// <summary>A report over every recorded run, comparing algorithms within and across conditions.</summary>
+        /// <summary>
+        /// A report over every recorded run, comparing algorithms within and across conditions: the single runs in
+        /// the history and every batch's trials, which live in batch files (<see cref="BatchArchive"/>), not the history.
+        /// </summary>
         void ExportFullReport()
         {
-            var report = ComparativeReport.Build(runs, new ReportOptions
+            var report = ComparativeReport.Build(AllRecordedRuns(runs, batches), new ReportOptions
             {
                 title = "Comparative performance report · all recorded runs",
                 assisted = ComparativeReport.AssistedEnabled,
             });
             ExportReport(report, Path.Combine(ComparativeReport.ReportsFolder, $"all-{DateTime.Now:yyyyMMdd-HHmmss}"));
+        }
+
+        /// <summary>Single runs from the history plus every batch's trials, each once.</summary>
+        public static List<RunReport> AllRecordedRuns(IEnumerable<RunReport> history, IEnumerable<BatchResult> batchResults)
+        {
+            var all = new List<RunReport>();
+            var archived = new HashSet<string>();
+            foreach (var batch in batchResults)
+            {
+                archived.Add(batch.batchId);
+                all.AddRange(batch.Reports());
+            }
+            // A batch trial still in the history (moved to its batch file on the next load) is counted from the file.
+            foreach (var run in history)
+                if (!run.IsBatch || !archived.Contains(run.batchId)) all.Add(run);
+            return all;
         }
 
         void ExportReport(ComparativeReport report, string folder)
@@ -620,11 +792,12 @@ namespace RobotVacuum.LevelEditor
                 Ui.Text(titles, $"Started with {run.AlgorithmName}; {string.Join("; ", switches)}.", "le-panel__text");
             }
 
-            if (run.IsBatch)
+            var parentBatch = run.IsBatch ? batches.Find(batch => batch.batchId == run.batchId) : null;
+            if (parentBatch != null)
                 Ui.Button(header, "Batch", IconKind.Back, () =>
                 {
                     batchAlgorithm = run.AlgorithmKey;
-                    SelectBatch(run.batchId);
+                    SelectBatch(parentBatch);
                     Rebuild();
                 }, "le-btn--ghost");
 
@@ -882,108 +1055,6 @@ namespace RobotVacuum.LevelEditor
         /// <summary>Colour band for a coverage percentage: good, middling or poor.</summary>
         static string CoverageTone(float percent) => percent >= 90f ? "good" : percent >= 60f ? "mid" : "low";
 
-        // ---------------------------------------------------------------- comparison
-
-        void BuildComparison(VisualElement panel)
-        {
-            var header = Ui.Div(panel, "le-panel__header");
-            var titles = Ui.Div(header, "le-panel__titles");
-            Ui.Text(titles, "Algorithm comparison", "le-panel__title");
-            Ui.Text(titles, "Average coverage per movement algorithm over single runs. Runs that switched algorithm part-way are left out. " +
-                            "For a like-for-like test on identical seeds, run a batch experiment. Full report (top right) tests these differences for significance.", "le-panel__text");
-
-            string levelName = selectedRun != null ? selectedRun.levelName : null;
-            if (levelName != null)
-            {
-                var scope = new Segmented(new[] { "This floor plan", "All floor plans" }, compareAllLevels ? 1 : 0);
-                scope.SelectionChanged += index =>
-                {
-                    compareAllLevels = index == 1;
-                    Rebuild();
-                };
-                header.Add(scope);
-            }
-
-            var singles = runs.FindAll(run => !run.IsBatch);
-            var groups = CompareAlgorithms(singles, compareAllLevels ? null : selectedRun?.levelPath, compareAllLevels ? null : levelName);
-            if (groups.Count == 0)
-            {
-                Ui.Text(panel, "No single runs to compare yet.", "le-empty-hint");
-                return;
-            }
-
-            foreach (var group in groups)
-            {
-                var row = Ui.Div(panel, "le-compare-row");
-                Ui.Text(row, group.name, "le-compare-row__label");
-
-                var track = Ui.Div(row, "le-compare-row__track");
-                var fill = Ui.Div(track, "le-compare-row__fill");
-                fill.style.width = Length.Percent(Mathf.Clamp(group.averageCoverage, 0f, 100f));
-
-                Ui.Text(row, $"{group.averageCoverage:0.0}%", "le-compare-row__value");
-                Ui.Text(row,
-                    $"{(group.runs == 1 ? "1 run" : $"{group.runs} runs")} · {group.coveragePerMinute:0.0}%/min · {VacuumSettings.FormatDuration(group.averageSeconds)} avg",
-                    "le-compare-row__meta");
-            }
-        }
-
-        public readonly struct AlgorithmComparison
-        {
-            public readonly string algorithmId;
-            public readonly string name;
-            public readonly int runs;
-            public readonly float averageCoverage;
-            public readonly float averageSeconds;
-            public readonly float coveragePerMinute;
-
-            public AlgorithmComparison(string algorithmId, string name, int runs, float averageCoverage,
-                float averageSeconds, float coveragePerMinute)
-            {
-                this.algorithmId = algorithmId;
-                this.name = name;
-                this.runs = runs;
-                this.averageCoverage = averageCoverage;
-                this.averageSeconds = averageSeconds;
-                this.coveragePerMinute = coveragePerMinute;
-            }
-        }
-
-        /// <summary>
-        /// Averages runs per algorithm, best average coverage first. Given a level,
-        /// only its runs count: matched by file when the run has one, by name otherwise.
-        /// </summary>
-        public static List<AlgorithmComparison> CompareAlgorithms(IEnumerable<RunReport> runs, string levelPath = null, string levelName = null)
-        {
-            var totals = new Dictionary<string, (RunReport first, int count, float coverage, float seconds)>();
-            foreach (var run in runs)
-            {
-                if (levelName != null)
-                {
-                    bool samePlan = !string.IsNullOrEmpty(levelPath) && !string.IsNullOrEmpty(run.levelPath)
-                        ? run.levelPath == levelPath
-                        : run.levelName == levelName;
-                    if (!samePlan) continue;
-                }
-
-                string key = run.AlgorithmKey;
-                totals.TryGetValue(key, out var t);
-                totals[key] = (t.first ?? run, t.count + 1, t.coverage + run.coveragePercent, t.seconds + run.durationSeconds);
-            }
-
-            var result = new List<AlgorithmComparison>();
-            foreach (var pair in totals)
-            {
-                var t = pair.Value;
-                float perMinute = t.seconds > 0f ? t.coverage / (t.seconds / 60f) : 0f;
-                result.Add(new AlgorithmComparison(pair.Key, t.first.AlgorithmName, t.count,
-                    t.coverage / t.count, t.seconds / t.count, perMinute));
-            }
-
-            result.Sort((a, b) => b.averageCoverage.CompareTo(a.averageCoverage));
-            return result;
-        }
-
         // ---------------------------------------------------------------- actions
 
         void ConfirmDelete(string id, string what)
@@ -997,6 +1068,17 @@ namespace RobotVacuum.LevelEditor
                 }));
         }
 
+        void ConfirmDeleteBatch(BatchResult batch)
+        {
+            overlay.ShowDialog("Delete batch?", $"The batch on {batch.levelName} and its {batch.trials.Count} runs will be removed, with their saved data.", null,
+                new DialogButton("Cancel", ButtonStyle.Ghost, null),
+                new DialogButton("Delete", ButtonStyle.Danger, () =>
+                {
+                    BatchArchive.Delete(batch.batchId);
+                    Reload(null);
+                }));
+        }
+
         void ConfirmClear()
         {
             overlay.ShowDialog("Clear all runs?", "Every recorded run and batch will be deleted, with their saved data. Floor plans and configuration are kept.", null,
@@ -1004,6 +1086,7 @@ namespace RobotVacuum.LevelEditor
                 new DialogButton("Clear history", ButtonStyle.Danger, () =>
                 {
                     RunHistory.Clear();
+                    BatchArchive.Clear();
                     Reload(null);
                 }));
         }
