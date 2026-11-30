@@ -35,6 +35,17 @@ namespace RobotVacuum.Sim
         // Fastest the cat's body swings round to face where it is walking, in degrees per second.
         const float FacingTurnSpeed = 360f;
 
+        // Turning through the physics solver (see TurnTowards). The cat turns by angular velocity, not by setting
+        // its rotation, so a nose or tail swinging into a wall, a leg or the vacuum is stopped (or the cat is pushed
+        // off it) the way a moving body is, instead of being rotated through it.
+        //   CatInertiaScale: the body's rotational inertia, times what its silhouette gives at its mass. A heavier
+        //     feel against bumps: a glancing hit from the vacuum turns the cat a little, not spins it.
+        //   CatAngularDamping: per second. Bleeds off spin a contact puts on the cat while it isn't turning itself
+        //     (resting, napping, watching), so it settles instead of drifting round. TurnTowards allows for it, so a
+        //     commanded turn still lands exactly where it is aimed.
+        internal const float CatInertiaScale = 4f;
+        internal const float CatAngularDamping = 8f;
+
         // The floor fence: how far ahead the cat checks it is still over the floor plan, metres, and how many
         // tries it gets to pick a roaming target that is on the floor.
         const float FenceLookAhead = 0.3f;
@@ -96,6 +107,12 @@ namespace RobotVacuum.Sim
         VacuumRobot vacuum;
         LevelRenderer floor;
         Vector2 lastOnFloor;
+
+        // Collisions this physics step, recorded by OnCollisionEnter2D and acted on once at the next Step (see
+        // ReactToCollisions): the order Unity delivers collision callbacks in is not fixed, so reacting to each as it
+        // arrives made the cat's new course depend on that order.
+        bool vacuumBumped;
+        readonly List<Vector2> pendingNormals = new List<Vector2>();
         Mesh[] catMeshes;
         Material[] catMaterials;
 
@@ -143,16 +160,60 @@ namespace RobotVacuum.Sim
             body = GetComponent<Rigidbody2D>();
             CollisionShape = GetComponent<PolygonCollider2D>();
 
-            body.bodyType = RigidbodyType2D.Dynamic;
-            body.gravityScale = 0f;
-            body.freezeRotation = true;
-            body.collisionDetectionMode = CollisionDetectionMode2D.Continuous;
-            body.interpolation = RigidbodyInterpolation2D.Interpolate;
-
+            // The shape first: the body's inertia is worked out from it.
             CollisionShape.pathCount = 1;
             CollisionShape.SetPath(0, CatShape.Silhouette);
             CollisionShape.isTrigger = false;
+            if (catInertia <= 0f) catInertia = ConfigureBody(body); // once: it scales the inertia it finds
             if (catMeshes == null) BuildVisual();
+        }
+
+        float catInertia;
+
+        /// <summary>
+        /// A cat's body: dynamic, no gravity, continuous collision, and free to rotate so that turning goes through
+        /// the solver (<see cref="TurnTowards"/>). It turns about its own origin, the point it has always turned
+        /// about, with <see cref="CatInertiaScale"/> times the silhouette's inertia and <see cref="CatAngularDamping"/>.
+        /// Call once per body, with the silhouette collider already on it (it scales the inertia it finds). Returns
+        /// the inertia set, which the cat holds.
+        /// </summary>
+        internal static float ConfigureBody(Rigidbody2D body)
+        {
+            body.bodyType = RigidbodyType2D.Dynamic;
+            body.gravityScale = 0f;
+            body.collisionDetectionMode = CollisionDetectionMode2D.Continuous;
+            body.interpolation = RigidbodyInterpolation2D.Interpolate;
+            body.freezeRotation = false;
+            body.angularDamping = CatAngularDamping;
+
+            // Inertia about the origin (not the silhouette's centroid), as the shape's own, then scaled.
+            body.centerOfMass = Vector2.zero;
+            float inertia = body.inertia * CatInertiaScale;
+            body.inertia = inertia;
+            return inertia;
+        }
+
+        /// <summary>
+        /// The angular velocity, degrees per second, that turns a body at <paramref name="current"/> degrees towards
+        /// <paramref name="target"/> by at most <paramref name="maxRate"/> × <paramref name="dt"/> this step, as
+        /// Mathf.MoveTowardsAngle would. The solver damps angular velocity by 1 / (1 + dt × damping) before it
+        /// moves the body, so the command is raised by that factor and an unobstructed turn lands exactly where
+        /// MoveTowardsAngle would have put it.
+        /// </summary>
+        internal static float TurnTowards(float current, float target, float maxRate, float dt, float damping)
+        {
+            if (dt <= 0f) return 0f;
+            float step = Mathf.Clamp(Mathf.DeltaAngle(current, target), -maxRate * dt, maxRate * dt);
+            return step / dt * (1f + dt * damping);
+        }
+
+        /// <summary>This step's turn towards <paramref name="heading"/>, through the solver.</summary>
+        void Face(float heading, float dt)
+        {
+            // Unity works the centre of mass and inertia out again if the shape changes; the cat keeps its own.
+            if (body.centerOfMass != Vector2.zero) body.centerOfMass = Vector2.zero;
+            if (catInertia > 0f && !Mathf.Approximately(body.inertia, catInertia)) body.inertia = catInertia;
+            body.angularVelocity = TurnTowards(body.rotation, heading, FacingTurnSpeed, dt, body.angularDamping);
         }
 
         /// <summary>
@@ -169,6 +230,7 @@ namespace RobotVacuum.Sim
 
             body.position = position;
             body.linearVelocity = Vector2.zero;
+            body.angularVelocity = 0f;
             transform.position = position;
             lastOnFloor = position;
             direction = RandomDirection();
@@ -178,6 +240,8 @@ namespace RobotVacuum.Sim
             startleTimer = 0f;
             clock = 0f;
             waryUntil = boredUntil = 0f;
+            vacuumBumped = false;
+            pendingNormals.Clear();
             afterWaypoint = null;
             behaviorTimer = NextRange(3f, 6f);
             target = position + direction * NextRange(0.6f, 1.2f);
@@ -204,6 +268,10 @@ namespace RobotVacuum.Sim
 
             if (vacuum == null) vacuum = FindAnyObjectByType<VacuumRobot>();
 
+            // Last step's collisions first, as when each was handled in its callback (callbacks run after the
+            // physics step, before this one).
+            ReactToCollisions();
+
             Vector2 position = body.position;
 
             // Shoved off the floor plan (through a gap, by the vacuum): back to where it last stood on the floor.
@@ -216,6 +284,7 @@ namespace RobotVacuum.Sim
                     body.position = position;
                     transform.position = position;
                     body.linearVelocity = Vector2.zero;
+                    body.angularVelocity = 0f;
                     direction = -direction;
                     target = position + direction * 0.5f;
                     afterWaypoint = null;
@@ -306,8 +375,9 @@ namespace RobotVacuum.Sim
                 if (CurrentBehavior == Behavior.Investigating && vacuum != null && (robot - position).sqrMagnitude > Mathf.Epsilon)
                 {
                     direction = (robot - position).normalized;
-                    body.rotation = Mathf.MoveTowardsAngle(body.rotation, HeadingDegrees(direction), FacingTurnSpeed * dt);
+                    Face(HeadingDegrees(direction), dt);
                 }
+                // Otherwise it isn't turning: any spin a bump gave it is left to the damping to settle.
                 return;
             }
 
@@ -345,7 +415,7 @@ namespace RobotVacuum.Sim
                 next.y = Mathf.Clamp(next.y, minY, maxY);
             }
 
-            body.rotation = Mathf.MoveTowardsAngle(body.rotation, HeadingDegrees(direction), FacingTurnSpeed * dt);
+            Face(HeadingDegrees(direction), dt);
             body.linearVelocity = direction * MoveSpeed;
         }
 
@@ -361,6 +431,11 @@ namespace RobotVacuum.Sim
         Vector2 VacuumPosition() =>
             vacuum.Body != null ? vacuum.Body.position : (Vector2)vacuum.transform.position;
 
+        /// <summary>
+        /// Records a collision for <see cref="ReactToCollisions"/>; it changes nothing itself. Unity does not fix the
+        /// order of several collisions that begin in one step (it can differ between runs of one seed), so the cat
+        /// reacts to them together, once, at its next Step.
+        /// </summary>
         void OnCollisionEnter2D(Collision2D collision)
         {
             if (!Application.isPlaying || collision.contactCount == 0) return;
@@ -368,11 +443,35 @@ namespace RobotVacuum.Sim
             // Bumped by the vacuum: that's a scare.
             if (vacuum != null && collision.rigidbody != null && collision.rigidbody.gameObject == vacuum.gameObject)
             {
-                BeginStartle(body.position, VacuumPosition(), vacuum.Forward);
+                vacuumBumped = true;
                 return;
             }
 
-            Vector2 normal = collision.GetContact(0).normal;
+            // Every contact point's normal, not only the first: the cat's silhouette is concave, so Unity splits it
+            // into convex pieces and one collision with one wall can carry several points, each with its own normal,
+            // in an order that isn't fixed. CombinedNormal sorts them.
+            for (int i = 0; i < collision.contactCount; i++)
+                pendingNormals.Add(collision.GetContact(i).normal);
+        }
+
+        /// <summary>
+        /// The reaction to last step's collisions. Bumped by the vacuum: a startle, which decides the course itself.
+        /// Otherwise it bounces once off the collisions' combined normal (<see cref="CombinedNormal"/>), with one
+        /// random swerve. One collision gives exactly the reaction it always had.
+        /// </summary>
+        void ReactToCollisions()
+        {
+            if (vacuumBumped)
+            {
+                vacuumBumped = false;
+                pendingNormals.Clear();
+                if (vacuum != null) BeginStartle(body.position, VacuumPosition(), vacuum.Forward);
+                return;
+            }
+            if (pendingNormals.Count == 0) return;
+
+            Vector2 normal = CombinedNormal(pendingNormals);
+            pendingNormals.Clear();
             direction = ReflectDirection(direction, normal);
             direction = Rotate(direction, NextRange(-20f, 20f));
             if (CurrentBehavior != Behavior.Startled)
@@ -615,6 +714,20 @@ namespace RobotVacuum.Sim
                 for (int j = i + 1; j < toWalls.Count; j++)
                     if (Vector2.Dot(toWalls[i], toWalls[j]) < -0.7f) return true;
             return false;
+        }
+
+        /// <summary>
+        /// One normal for several collisions, the same whatever order they came in: sorted (by x, then y) and summed
+        /// as unit vectors in that order, then normalised. A single normal is returned as it is. Normals that cancel
+        /// (squeezed between two opposite walls) give the first in sorted order.
+        /// </summary>
+        internal static Vector2 CombinedNormal(List<Vector2> normals)
+        {
+            if (normals.Count == 1) return normals[0];
+            normals.Sort((a, b) => a.x != b.x ? a.x.CompareTo(b.x) : a.y.CompareTo(b.y));
+            Vector2 sum = Vector2.zero;
+            foreach (var n in normals) sum += n.normalized;
+            return sum.sqrMagnitude > 1e-8f ? sum.normalized : normals[0];
         }
 
         public static Vector2 ReflectDirection(Vector2 incoming, Vector2 contactNormal)
