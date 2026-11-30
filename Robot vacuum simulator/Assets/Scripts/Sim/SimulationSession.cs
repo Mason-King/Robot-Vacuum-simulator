@@ -588,7 +588,7 @@ namespace RobotVacuum.Sim
             {
                 try
                 {
-                    RunArtifacts.Write(grid.ToData(), RunFolder, result);
+                    RunArtifacts.Write(grid.ToData(), RunFolder, result, Settings.overCoverageTargetScalar);
                 }
                 catch (Exception ex)
                 {

@@ -9,13 +9,17 @@ namespace RobotVacuum.Sim
     /// </summary>
     public enum HeatmapMode
     {
-        /// <summary>Cleanliness over 0 to target_max_clean, one cool-to-warm spectrum.</summary>
+        /// <summary>Cleanliness over 0 to the configured overcoverage maximum.</summary>
         FloorCleanliness = 0,
 
         /// <summary>Dwell over 0 to target_max_dwell. Cool up to 1x target_max_clean, warm beyond it.</summary>
         FloorCoverage = 1,
 
+<<<<<<< Updated upstream
         /// <summary>Cleanliness over 0 to OverCoverageTargetScalar x target_max_clean. Cool to target, then warm.</summary>
+=======
+        /// <summary>Cleanliness over 0 to the configured overcoverage maximum.</summary>
+>>>>>>> Stashed changes
         FloorOverCoverage = 2,
     }
 
@@ -38,8 +42,16 @@ namespace RobotVacuum.Sim
         /// <summary>target_max_dwell = this scalar x target_max_clean. Sets the top of the Coverage range.</summary>
         public const float DwellTargetScalar = 2f;
 
+<<<<<<< Updated upstream
         /// <summary>The fixed overclean heatmap endpoint, as a multiple of target_max_clean.</summary>
         public const float OverCoverageTargetScalar = 4f;
+=======
+        /// <summary>
+        /// Default top of the OverCoverage and Cleanliness ranges, as a multiple of target_max_clean.
+        /// Users can change this per run; values below 1 are clamped to 1.
+        /// </summary>
+        public static float OverCoverageTargetScalar = 2f;
+>>>>>>> Stashed changes
 
         /// <summary>Cleanliness gained per second of dwell on a floor with a cleaning effort of 1.</summary>
         public const float BaseVacuumPower = 1f;
@@ -58,8 +70,9 @@ namespace RobotVacuum.Sim
         /// </summary>
         public const bool OpacityPlateausAtTarget = false;
 
-        // ---- Colours (evenly spaced stops, left = low value, right = high value) -----------------------
+        // ---- Colours below target cleanliness (evenly spaced stops, left = low value, right = target) --
 
+<<<<<<< Updated upstream
         /// <summary>Floor Cleanliness: a detailed cool-to-warm spectrum.</summary>
         public static readonly Color[] SingleSpectrum =
         {
@@ -85,11 +98,26 @@ namespace RobotVacuum.Sim
             new Color(0.10f, 0.80f, 0.88f),
             new Color(0.12f, 0.78f, 0.72f),
             new Color(0.18f, 0.68f, 0.56f),
+=======
+        /// <summary>Cool colours followed by yellow, orange and red, ending at target_max_clean.</summary>
+        public static readonly Color[] CoolSpectrum =
+        {
+            new Color(0.08f, 0.16f, 0.62f), // deep blue
+            new Color(0.10f, 0.34f, 0.90f), // blue
+            new Color(0.12f, 0.60f, 0.98f), // sky blue
+            new Color(0.18f, 0.82f, 0.96f), // cyan
+            new Color(0.48f, 0.90f, 0.98f), // ice blue
+            new Color(0.98f, 0.90f, 0.18f), // yellow
+            new Color(0.98f, 0.56f, 0.12f), // orange
+            new Color(0.90f, 0.16f, 0.20f), // red
+            new Color(0x4B / 255f, 0x00 / 255f, 0x82 / 255f), // true indigo after red
+>>>>>>> Stashed changes
         };
 
-        /// <summary>Coverage and OverCoverage, from 1x target_max_clean up to the top of the range.</summary>
+        /// <summary>Coverage, Cleanliness and OverCoverage, from 1x target_max_clean up to the top of the range.</summary>
         public static readonly Color[] WarmSpectrum =
         {
+<<<<<<< Updated upstream
             new Color(1.00f, 0.92f, 0.20f),
             new Color(1.00f, 0.78f, 0.12f),
             new Color(1.00f, 0.62f, 0.10f),
@@ -100,6 +128,12 @@ namespace RobotVacuum.Sim
             new Color(0.60f, 0.10f, 0.52f),
             new Color(0.42f, 0.12f, 0.68f),
             new Color(0.24f, 0.16f, 0.76f),
+=======
+            new Color(0.98f, 0.90f, 0.18f), // yellow
+            new Color(0.98f, 0.56f, 0.12f), // orange
+            new Color(0.90f, 0.16f, 0.20f), // red
+            new Color(0.29f, 0.00f, 0.51f), // indigo
+>>>>>>> Stashed changes
         };
 
         /// <summary>The label to show in a mode picker.</summary>

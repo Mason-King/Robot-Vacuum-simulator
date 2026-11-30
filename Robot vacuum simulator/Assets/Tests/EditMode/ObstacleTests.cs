@@ -31,6 +31,15 @@ namespace RobotVacuum.Tests
             Assert.IsTrue(Obstacle.DefaultBlocks(ObstacleKind.Sofa));
             Assert.IsTrue(Obstacle.DefaultBlocks(ObstacleKind.Cabinet));
             Assert.IsTrue(Obstacle.DefaultBlocks(ObstacleKind.Box));
+            Assert.IsTrue(Obstacle.DefaultBlocks(ObstacleKind.Stairs));
+        }
+
+        [Test]
+        public void Stairs_ArePlaceableBlockingObstacleWithStaircaseFootprint()
+        {
+            Assert.AreEqual("Stairs", Obstacle.DefaultName(ObstacleKind.Stairs));
+            Assert.AreEqual(new Vector2(0.75f, 1.5f), Obstacle.DefaultSize(ObstacleKind.Stairs));
+            Assert.IsTrue(Enum.IsDefined(typeof(ObstacleKind), ObstacleKind.Stairs));
         }
 
         [Test]
@@ -269,6 +278,51 @@ namespace RobotVacuum.Tests
             var obstacle = session.GetObstacle(0);
             TestLevels.AssertNear(Vector2.one * Obstacle.MinSize, obstacle.size);
             Assert.AreEqual(270f, obstacle.rotation, 1e-4f);
+        }
+
+        [Test]
+        public void StairsCanBePlacedAndMovedFlushAgainstAWall()
+        {
+            session.Level.WallStrokes.Add(new WallStroke
+            {
+                a = new Vector2(0f, -1f),
+                b = new Vector2(0f, 1f),
+            });
+            session.ObstacleKind = ObstacleKind.Stairs;
+            Vector2 size = Obstacle.DefaultSize(ObstacleKind.Stairs);
+
+            session.AddObstacle(new Vector2(-0.5f, 0f), size);
+
+            var stairs = session.GetObstacle(0);
+            Assert.IsNotNull(stairs);
+            Assert.AreEqual(-0.07f, stairs.Bounds.xMax, 1e-4f,
+                "The stairs' outer edge stays just outside the wall's outside face.");
+            Assert.IsFalse(LevelGeometry.FootprintOverlapsWall(session.Level, stairs.Corners()));
+
+            session.MoveObstacleLive(0, Vector2.zero);
+
+            Assert.AreEqual(-0.07f, stairs.Bounds.xMax, 1e-4f,
+                "Moving the stairs onto the wall line keeps them flat and clear on their original side.");
+        }
+
+        [Test]
+        public void StairsRotateToLayFlushAlongHorizontalWall()
+        {
+            session.Level.WallStrokes.Add(new WallStroke
+            {
+                a = new Vector2(-1f, 0f),
+                b = new Vector2(1f, 0f),
+            });
+            session.ObstacleKind = ObstacleKind.Stairs;
+
+            session.AddObstacle(Vector2.zero, Obstacle.DefaultSize(ObstacleKind.Stairs));
+
+            var stairs = session.GetObstacle(0);
+            Assert.IsNotNull(stairs);
+            Assert.AreEqual(270f, stairs.rotation, 1e-4f);
+            Assert.AreEqual(-0.07f, stairs.Bounds.yMax, 1e-4f,
+                "The stairs align their long side with the wall and keep a small clearance from its outside face.");
+            Assert.IsFalse(LevelGeometry.FootprintOverlapsWall(session.Level, stairs.Corners()));
         }
 
         [Test]

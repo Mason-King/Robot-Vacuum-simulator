@@ -13,38 +13,53 @@ namespace RobotVacuum.Sim
         const int ModeCount = 3;
 
         static readonly Color32[][] palettes = new Color32[ModeCount][];
+        static readonly float[] paletteScalars = new float[ModeCount];
 
         /// <summary>What a mode measures: dwell for Coverage, cleanliness for the other two.</summary>
         public static float Value(HeatmapMode mode, float dwellSeconds, float cleanliness) =>
             mode == HeatmapMode.FloorCoverage ? dwellSeconds : cleanliness;
 
         /// <summary>The value at the top of a mode's colour range.</summary>
+<<<<<<< Updated upstream
         public static float Range(HeatmapMode mode, float targetMaxClean) =>
             targetMaxClean * Scalar(mode);
 
         /// <summary>Where 1x target_max_clean sits along a mode's range, 0 to 1.</summary>
         public static float TargetPosition(HeatmapMode mode) =>
             Mathf.Min(1f, 1f / Mathf.Max(Scalar(mode), 1e-6f));
+=======
+        public static float Range(HeatmapMode mode, float targetMaxClean, float overCoverageTargetScalar = 0f) =>
+            targetMaxClean * Scalar(mode, overCoverageTargetScalar);
+
+        /// <summary>Where 1x target_max_clean sits along a mode's range, 0 to 1.</summary>
+        public static float TargetPosition(HeatmapMode mode, float overCoverageTargetScalar = 0f) =>
+            Mathf.Min(1f, 1f / Mathf.Max(Scalar(mode, overCoverageTargetScalar), 1e-6f));
+>>>>>>> Stashed changes
 
         /// <summary>The top of a mode's range as a multiple of target_max_clean.</summary>
-        static float Scalar(HeatmapMode mode) =>
-            mode == HeatmapMode.FloorCleanliness ? 1f
-            : mode == HeatmapMode.FloorOverCoverage ? HeatmapDefaults.OverCoverageTargetScalar
-            : HeatmapDefaults.DwellTargetScalar;
+        static float Scalar(HeatmapMode mode, float overCoverageTargetScalar) =>
+            mode == HeatmapMode.FloorCoverage
+                ? HeatmapDefaults.DwellTargetScalar
+                : Mathf.Max(1f, overCoverageTargetScalar > 0f
+                    ? overCoverageTargetScalar
+                    : HeatmapDefaults.OverCoverageTargetScalar);
 
         /// <summary>A cell's position along the mode's range, 0 to 1. Values past the top stay at 1.</summary>
-        public static float Normalize(HeatmapMode mode, float dwellSeconds, float cleanliness, float targetMaxClean)
+        public static float Normalize(HeatmapMode mode, float dwellSeconds, float cleanliness, float targetMaxClean,
+            float overCoverageTargetScalar = 0f)
         {
             float value = Value(mode, dwellSeconds, cleanliness);
             if (value <= 0f) return 0f;
 
-            float range = Range(mode, targetMaxClean);
+            float range = Range(mode, targetMaxClean, overCoverageTargetScalar);
             return range > 0f ? Mathf.Clamp01(value / range) : 1f;
         }
 
         /// <summary>The colour for a cell. Fully clear when the mode's value is zero.</summary>
-        public static Color32 Evaluate(HeatmapMode mode, float dwellSeconds, float cleanliness, float targetMaxClean) =>
-            Palette(mode)[PaletteIndex(Normalize(mode, dwellSeconds, cleanliness, targetMaxClean))];
+        public static Color32 Evaluate(HeatmapMode mode, float dwellSeconds, float cleanliness, float targetMaxClean,
+            float overCoverageTargetScalar = 0f) =>
+            Palette(mode, overCoverageTargetScalar)[PaletteIndex(
+                Normalize(mode, dwellSeconds, cleanliness, targetMaxClean, overCoverageTargetScalar))];
 
         /// <summary>Index into <see cref="Palette"/> for a normalised position.</summary>
         public static int PaletteIndex(float normalized) =>
@@ -52,9 +67,18 @@ namespace RobotVacuum.Sim
 
         /// <summary>The mode's 256 colours, alpha included. Entry 0 is always fully clear.</summary>
         public static Color32[] Palette(HeatmapMode mode)
+            => Palette(mode, 0f);
+
+        /// <summary>The mode's 256 colours for the configured cleanliness range. Entry 0 is always fully clear.</summary>
+        public static Color32[] Palette(HeatmapMode mode, float overCoverageTargetScalar)
         {
             int slot = Mathf.Clamp((int)mode, 0, ModeCount - 1);
-            if (palettes[slot] == null) palettes[slot] = BuildPalette((HeatmapMode)slot);
+            float scalar = Scalar((HeatmapMode)slot, overCoverageTargetScalar);
+            if (palettes[slot] == null || !Mathf.Approximately(paletteScalars[slot], scalar))
+            {
+                palettes[slot] = BuildPalette((HeatmapMode)slot, scalar);
+                paletteScalars[slot] = scalar;
+            }
             return palettes[slot];
         }
 
@@ -64,14 +88,32 @@ namespace RobotVacuum.Sim
             for (int i = 0; i < ModeCount; i++) palettes[i] = null;
         }
 
-        static Color32[] BuildPalette(HeatmapMode mode)
+        static Color32[] BuildPalette(HeatmapMode mode, float scalar)
         {
             var palette = new Color32[PaletteSize];
+<<<<<<< Updated upstream
+=======
+            float targetAt = TargetPosition(mode, scalar);
+            int targetIndex = PaletteIndex(targetAt);
+>>>>>>> Stashed changes
 
             for (int i = 0; i < PaletteSize; i++)
             {
                 float t = i / (float)(PaletteSize - 1);
+<<<<<<< Updated upstream
                 palette[i] = ColorAt(mode, t);
+=======
+
+                Color color;
+                if (i <= targetIndex)
+                    color = Sample(HeatmapDefaults.CoolSpectrum, targetIndex > 0 ? i / (float)targetIndex : 1f);
+                else
+                    color = Sample(HeatmapDefaults.WarmSpectrum, (i - targetIndex) / (float)(PaletteSize - 1 - targetIndex));
+
+                float alphaT = HeatmapDefaults.OpacityPlateausAtTarget && targetAt > 0f ? Mathf.Min(t, targetAt) / targetAt : t;
+                color.a = Mathf.Lerp(HeatmapDefaults.AlphaLow, HeatmapDefaults.AlphaHigh, alphaT);
+                palette[i] = color;
+>>>>>>> Stashed changes
             }
 
             // Nothing there yet stays see-through, so the real floor shows from the start.

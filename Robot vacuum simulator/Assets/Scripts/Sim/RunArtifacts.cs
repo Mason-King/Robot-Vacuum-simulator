@@ -74,7 +74,8 @@ namespace RobotVacuum.Sim
         /// target and the coverage figures on <paramref name="result"/>. Does NOT write result.json itself:
         /// the caller does that last, because the launcher treats its existence as "run finished".
         /// </summary>
-        public static void Write(ExternalModelData data, string runFolder, RunResult result)
+        public static void Write(ExternalModelData data, string runFolder, RunResult result,
+            float overCoverageTargetScalar = 0f)
         {
             if (data == null || !data.IsValid || result == null) return;
 
@@ -102,9 +103,9 @@ namespace RobotVacuum.Sim
 
             if (!SaveImages) return;
 
-            result.cleanlinessImagePath = WriteImage(data, runFolder, HeatmapMode.FloorCleanliness);
-            result.coverageImagePath = WriteImage(data, runFolder, HeatmapMode.FloorCoverage);
-            result.overCoverageImagePath = WriteImage(data, runFolder, HeatmapMode.FloorOverCoverage);
+            result.cleanlinessImagePath = WriteImage(data, runFolder, HeatmapMode.FloorCleanliness, overCoverageTargetScalar);
+            result.coverageImagePath = WriteImage(data, runFolder, HeatmapMode.FloorCoverage, overCoverageTargetScalar);
+            result.overCoverageImagePath = WriteImage(data, runFolder, HeatmapMode.FloorOverCoverage, overCoverageTargetScalar);
 
             // The older single-image field keeps pointing at the default view.
             result.heatmapImagePath = result.cleanlinessImagePath;
@@ -112,12 +113,12 @@ namespace RobotVacuum.Sim
 
         // An image that can't be made (for example a build without texture support) is skipped with a warning
         // rather than failing the run: the numbers and the model are what the results depend on.
-        static string WriteImage(ExternalModelData data, string runFolder, HeatmapMode mode)
+        static string WriteImage(ExternalModelData data, string runFolder, HeatmapMode mode, float overCoverageTargetScalar)
         {
             Texture2D texture;
             try
             {
-                texture = CoverageImage.Create(data, mode);
+                texture = CoverageImage.Create(data, mode, overCoverageTargetScalar);
             }
             catch (Exception ex)
             {
@@ -166,8 +167,19 @@ namespace RobotVacuum.Sim
         /// <paramref name="mode"/>. The caller owns the returned texture (destroy it when done). Null if the
         /// run has no readable model.
         /// </summary>
-        public static Texture2D RenderFromFolder(string runFolder, HeatmapMode mode) =>
-            CoverageImage.Create(LoadModel(Path.Combine(runFolder, ModelFileName)), mode);
+        public static Texture2D RenderFromFolder(string runFolder, HeatmapMode mode)
+        {
+            float scalar = HeatmapDefaults.OverCoverageTargetScalar;
+            string configPath = Path.Combine(runFolder, ConfigFileName);
+            if (File.Exists(configPath))
+            {
+                var config = RunConfig.ReadFrom(configPath);
+                if (config?.settings != null && config.settings.overCoverageTargetScalar >= 1f)
+                    scalar = config.settings.overCoverageTargetScalar;
+            }
+
+            return CoverageImage.Create(LoadModel(Path.Combine(runFolder, ModelFileName)), mode, scalar);
+        }
 
         /// <summary>Folders of finished runs (those holding a result.json), newest first.</summary>
         public static List<string> FinishedRunFolders()

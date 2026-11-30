@@ -34,6 +34,9 @@ namespace RobotVacuum.Sim
         [Tooltip("Which view of the External Model to show. Can be changed while running; the overlay repaints right away.")]
         [SerializeField] HeatmapMode mode = HeatmapMode.FloorCleanliness;
 
+        [Tooltip("Top of the cleanliness heatmap range, as a multiple of target cleanliness.")]
+        [SerializeField, Min(1f)] float overCoverageTargetScalar = 2f;
+
         /// <summary>The view being shown. Setting it repaints on the next frame.</summary>
         public HeatmapMode Mode
         {
@@ -42,6 +45,19 @@ namespace RobotVacuum.Sim
             {
                 if (mode == value) return;
                 mode = value;
+                repaintRequested = true;
+            }
+        }
+
+        /// <summary>Maximum cleanliness shown by the Cleanliness and OverCoverage heatmap modes.</summary>
+        public float OverCoverageTargetScalar
+        {
+            get => overCoverageTargetScalar;
+            set
+            {
+                float next = Mathf.Max(1f, value > 0f ? value : HeatmapDefaults.OverCoverageTargetScalar);
+                if (Mathf.Approximately(overCoverageTargetScalar, next)) return;
+                overCoverageTargetScalar = next;
                 repaintRequested = true;
             }
         }
@@ -163,6 +179,7 @@ namespace RobotVacuum.Sim
                     // fully transparent.
                     // Texture2D rows run bottom-to-top and so does our grid
                     // (row 0 = lowest Y), so this is a direct index.
+<<<<<<< Updated upstream
                     if (!cell.CountsTowardCoverage)
                     {
                         pixels[row * builtCols + col] = default;
@@ -171,6 +188,11 @@ namespace RobotVacuum.Sim
 
                     float normalized = HeatmapColors.Normalize(mode, cell.DwellSeconds, cell.Cleanliness, target);
                     pixels[row * builtCols + col] = palette[HeatmapColors.PaletteIndex(normalized)];
+=======
+                    pixels[row * builtCols + col] = !cell.CountsTowardCoverage
+                        ? default
+                        : HeatmapColors.Evaluate(mode, cell.DwellSeconds, cell.Cleanliness, target, overCoverageTargetScalar);
+>>>>>>> Stashed changes
                 }
             }
 
@@ -179,7 +201,11 @@ namespace RobotVacuum.Sim
         }
 
         // An Inspector edit to the mode while running takes effect straight away.
-        void OnValidate() => repaintRequested = true;
+        void OnValidate()
+        {
+            overCoverageTargetScalar = Mathf.Max(1f, overCoverageTargetScalar);
+            repaintRequested = true;
+        }
 
         // Runs may be started and stopped many times in one session, so the
         // generated texture, mesh and material go with the component.

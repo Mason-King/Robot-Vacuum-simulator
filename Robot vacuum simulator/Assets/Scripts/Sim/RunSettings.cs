@@ -29,6 +29,9 @@ namespace RobotVacuum.Sim
         [Tooltip("target_max_clean: the cleanliness each cell is aiming for. Fixed for the whole run. 0 = default (HeatmapDefaults.TargetMaxClean).")]
         public float targetMaxClean;
 
+        [Tooltip("Top of the Cleanliness and OverCoverage heatmap ranges, as a multiple of target cleanliness. Minimum 1.0; default 2.0.")]
+        public float overCoverageTargetScalar = HeatmapDefaults.OverCoverageTargetScalar;
+
         [Tooltip("Which heatmap view the run starts in. It can still be switched during the run.")]
         public HeatmapMode heatmapMode = HeatmapMode.FloorCleanliness;
 
@@ -120,6 +123,15 @@ namespace RobotVacuum.Sim
             resolved.algorithmId = Control.AlgorithmCatalog.OrDefault(resolved.algorithmId);
 
             if (!IsSet(resolved.targetMaxClean)) resolved.targetMaxClean = HeatmapDefaults.TargetMaxClean;
+<<<<<<< Updated upstream
+=======
+            resolved.targetMaxClean = Mathf.Min(resolved.targetMaxClean, MaxTargetMaxClean);
+            float overCoverageScalar = float.IsNaN(resolved.overCoverageTargetScalar) ||
+                resolved.overCoverageTargetScalar == 0f
+                    ? HeatmapDefaults.OverCoverageTargetScalar
+                    : resolved.overCoverageTargetScalar;
+            resolved.overCoverageTargetScalar = AdvancedSettings.OverCoverageTargetScalar.Clamp(overCoverageScalar);
+>>>>>>> Stashed changes
             if (!IsSet(resolved.cellSizeMeters)) resolved.cellSizeMeters = SimDefaults.CellSizeMeters;
             if (!IsSet(resolved.vacuumPower)) resolved.vacuumPower = HeatmapDefaults.BaseVacuumPower;
             // The run's own limit: unset means none (only the program's 24 h safety cap, which the session applies itself).

@@ -199,6 +199,16 @@ namespace RobotVacuum.LevelEditor
             AddSlider(panel, "Battery capacity", 10f, Battery.MaxCapacity, settings.batteryCapacity, VacuumSettings.FormatCapacity,
                 v => settings.batteryCapacity = v);
 
+<<<<<<< Updated upstream
+=======
+            // Cleaning target, the heatmap's maximum range, and the vacuum's power.
+            Ui.Text(panel, "Cleaning", "le-field-label le-panel__gap");
+            var cleaning = Ui.Div(panel, "le-setting-group");
+            foreach (var number in AdvancedSettings.VacuumNumbers)
+                cleaning.Add(new NumberSettingRow(number, SimConfig.RunSettings, true,
+                    message => overlay.Toast(message, durationMs: 7600), SimConfig.Save));
+
+>>>>>>> Stashed changes
             AddShape(panel, settings);
         }
 
