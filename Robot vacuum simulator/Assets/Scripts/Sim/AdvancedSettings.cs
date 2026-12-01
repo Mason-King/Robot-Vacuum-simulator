@@ -342,7 +342,7 @@ namespace RobotVacuum.Sim
         public static readonly NumberSetting OverCoverageTargetScalar = new NumberSetting
         {
             Id = nameof(RunSettings.overCoverageTargetScalar), Group = null, Label = "Overcoverage target scalar", Unit = SettingUnit.Times,
-            Tooltip = "The maximum value shown in both Cleanliness and OverCoverage heatmap modes, as a multiple of target cleanliness. Must be at least 1.",
+            Tooltip = "The maximum value shown in the OverCoverage heatmap mode, as a multiple of target cleanliness (Cleanliness stops at the target). Must be at least 1.",
             Min = 1f, Max = float.MaxValue, Default = HeatmapDefaults.OverCoverageTargetScalar,
             Get = s => float.IsNaN(s.overCoverageTargetScalar) || s.overCoverageTargetScalar == 0f
                 ? HeatmapDefaults.OverCoverageTargetScalar

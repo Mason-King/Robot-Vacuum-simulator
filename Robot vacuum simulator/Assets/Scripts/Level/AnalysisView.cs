@@ -909,6 +909,13 @@ namespace RobotVacuum.LevelEditor
                 "le-section__title le-analysis__chart-title");
             replayPanel.Add(new CoverageChart(run, replay));
 
+            var heatPanel = Ui.Div(column, "le-panel");
+            Ui.Text(heatPanel, "HEAT MAP", "le-section__title");
+            if (replay != null && !string.IsNullOrEmpty(run.dataFolder))
+                heatPanel.Add(new RunHeatmap(run.dataFolder, replay, palette));
+            else
+                Ui.Text(heatPanel, "No heat map was saved for this run.", "le-empty-hint");
+
             if (run.roomCoverage.Count > 0) BuildRoomTable(Ui.Div(column, "le-panel"), run);
 
             var log = Ui.Div(column, "le-panel");
@@ -1154,6 +1161,99 @@ namespace RobotVacuum.LevelEditor
     /// simulated time, or press play. The map shows the coverage at the nearest saved moment and the exact
     /// path and position of the vacuum.
     /// </summary>
+    /// <summary>
+    /// A finished run's full-resolution heat map, drawn from its saved External Model (external_model.json) in the
+    /// same colours as the simulator's live overlay, with the simulator's three views to switch between. The model is
+    /// read after the page appears, so a large file doesn't hold up opening the run.
+    /// </summary>
+    public sealed class RunHeatmap : VisualElement
+    {
+        static readonly HeatmapMode[] Modes = { HeatmapMode.FloorCleanliness, HeatmapMode.FloorCoverage, HeatmapMode.FloorOverCoverage };
+
+        /// <summary>The view last picked, kept when another run is opened.</summary>
+        static HeatmapMode chosenMode = HeatmapMode.FloorCleanliness;
+
+        readonly string runFolder;
+        readonly Rect replayRect;
+        readonly FloorMapView map;
+        readonly Label hint;
+        readonly Segmented picker;
+        ExternalModelData data;
+        float scalar;
+        bool loaded;
+
+        public RunHeatmap(string runFolder, RunReplay replay, FloorPalette palette)
+        {
+            this.runFolder = runFolder;
+            replayRect = replay.mapRect;
+            AddToClassList("le-replay");
+
+            picker = new Segmented(Array.ConvertAll(Modes, HeatmapDefaults.DisplayName), Array.IndexOf(Modes, chosenMode));
+            picker.SelectionChanged += index =>
+            {
+                chosenMode = Modes[index];
+                Render();
+            };
+            Add(picker);
+
+            map = new FloorMapView(LevelSnapshot.Parse(replay.levelJson) ?? new LevelSnapshot(), palette);
+            map.AddToClassList("le-analysis__map");
+            Add(map);
+
+            hint = Ui.Text(this, "Loading the heat map…", "le-empty-hint");
+            RegisterCallback<AttachToPanelEvent>(_ =>
+            {
+                if (!loaded) schedule.Execute(Load);
+            });
+        }
+
+        void Load()
+        {
+            loaded = true;
+            data = RunArtifacts.LoadModel(Path.Combine(runFolder, RunArtifacts.ModelFileName));
+            if (data == null)
+            {
+                Ui.SetVisible(picker, false);
+                Ui.SetVisible(map, false);
+                hint.text = "No heat map was saved for this run (its external_model.json is missing).";
+                return;
+            }
+            scalar = RunArtifacts.OverCoverageScalarFor(runFolder);
+            Render();
+        }
+
+        void Render()
+        {
+            if (data == null) return;
+
+            var image = CoverageImage.Create(data, chosenMode, scalar);
+            if (image == null) return;
+
+            // One pixel covers `step` cells (large grids are sampled down to CoverageImage.MaxSize).
+            int step = Mathf.Max(1, Mathf.CeilToInt(Mathf.Max(data.rows, data.cols) / (float)CoverageImage.MaxSize));
+            float pixelMetres = step * data.cellSizeMeters;
+            // The replay's map rectangle starts at the same grid corner, already in floor-plan coordinates.
+            Vector2 origin = replayRect.width > 0f ? replayRect.position : new Vector2(data.originX, data.originY);
+            map.SetHeatmapImage(image, new Rect(origin, new Vector2(image.width * pixelMetres, image.height * pixelMetres)));
+
+            hint.text = Describe(chosenMode);
+        }
+
+        string Describe(HeatmapMode mode)
+        {
+            string untouched = "Dark: never cleaned. Grey: under furniture.";
+            switch (mode)
+            {
+                case HeatmapMode.FloorCoverage:
+                    return $"Time spent over each spot: cool colours up to the time the target needs, warm past it (to {HeatmapDefaults.DwellTargetScalar:0.#}×). {untouched}";
+                case HeatmapMode.FloorOverCoverage:
+                    return $"Cleaning beyond the target: warm colours show floor cleaned past it (to {scalar:0.#}× the target), i.e. repeat passes. {untouched}";
+                default:
+                    return $"How close each spot got to clean: blue (barely) through to indigo (at the target, or past it). Floor Overcoverage shows the cleaning past the target. {untouched}";
+            }
+        }
+    }
+
     public sealed class ReplayPlayer : VisualElement
     {
         /// <summary>Playing from start to end takes this many real seconds, whatever the run's length.</summary>

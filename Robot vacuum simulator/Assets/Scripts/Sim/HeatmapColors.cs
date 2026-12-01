@@ -27,13 +27,23 @@ namespace RobotVacuum.Sim
         public static float TargetPosition(HeatmapMode mode, float overCoverageTargetScalar = 0f) =>
             Mathf.Min(1f, 1f / Mathf.Max(Scalar(mode, overCoverageTargetScalar), 1e-6f));
 
-        /// <summary>The top of a mode's range as a multiple of target_max_clean.</summary>
-        static float Scalar(HeatmapMode mode, float overCoverageTargetScalar) =>
-            mode == HeatmapMode.FloorCoverage
-                ? HeatmapDefaults.DwellTargetScalar
-                : Mathf.Max(1f, overCoverageTargetScalar > 0f
-                    ? overCoverageTargetScalar
-                    : HeatmapDefaults.OverCoverageTargetScalar);
+        /// <summary>
+        /// The top of a mode's range as a multiple of target_max_clean. Cleanliness stops at the target (how close each
+        /// spot got to clean; anything at or past it is simply clean), so it never looks like OverCoverage, which runs
+        /// on to the configured scalar to show the cleaning done past the target.
+        /// </summary>
+        static float Scalar(HeatmapMode mode, float overCoverageTargetScalar)
+        {
+            switch (mode)
+            {
+                case HeatmapMode.FloorCoverage: return HeatmapDefaults.DwellTargetScalar;
+                case HeatmapMode.FloorCleanliness: return 1f;
+                default:
+                    return Mathf.Max(1f, overCoverageTargetScalar > 0f
+                        ? overCoverageTargetScalar
+                        : HeatmapDefaults.OverCoverageTargetScalar);
+            }
+        }
 
         /// <summary>A cell's position along the mode's range, 0 to 1. Values past the top stay at 1.</summary>
         public static float Normalize(HeatmapMode mode, float dwellSeconds, float cleanliness, float targetMaxClean,

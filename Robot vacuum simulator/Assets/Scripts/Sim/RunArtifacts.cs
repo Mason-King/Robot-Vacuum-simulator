@@ -167,18 +167,20 @@ namespace RobotVacuum.Sim
         /// <paramref name="mode"/>. The caller owns the returned texture (destroy it when done). Null if the
         /// run has no readable model.
         /// </summary>
-        public static Texture2D RenderFromFolder(string runFolder, HeatmapMode mode)
+        public static Texture2D RenderFromFolder(string runFolder, HeatmapMode mode) =>
+            CoverageImage.Create(LoadModel(Path.Combine(runFolder, ModelFileName)), mode, OverCoverageScalarFor(runFolder));
+
+        /// <summary>The overcoverage scalar the run in <paramref name="runFolder"/> used, or the default if it didn't record one.</summary>
+        public static float OverCoverageScalarFor(string runFolder)
         {
-            float scalar = HeatmapDefaults.OverCoverageTargetScalar;
             string configPath = Path.Combine(runFolder, ConfigFileName);
             if (File.Exists(configPath))
             {
                 var config = RunConfig.ReadFrom(configPath);
                 if (config?.settings != null && config.settings.overCoverageTargetScalar >= 1f)
-                    scalar = config.settings.overCoverageTargetScalar;
+                    return config.settings.overCoverageTargetScalar;
             }
-
-            return CoverageImage.Create(LoadModel(Path.Combine(runFolder, ModelFileName)), mode, scalar);
+            return HeatmapDefaults.OverCoverageTargetScalar;
         }
 
         /// <summary>Folders of finished runs (those holding a result.json), newest first.</summary>

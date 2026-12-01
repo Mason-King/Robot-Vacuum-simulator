@@ -9,13 +9,13 @@ namespace RobotVacuum.Sim
     /// </summary>
     public enum HeatmapMode
     {
-        /// <summary>Cleanliness over 0 to the configured overcoverage maximum.</summary>
+        /// <summary>Cleanliness over 0 to target_max_clean: how close each spot got to clean. At or past the target is simply clean.</summary>
         FloorCleanliness = 0,
 
         /// <summary>Dwell over 0 to target_max_dwell. Cool up to 1x target_max_clean, warm beyond it.</summary>
         FloorCoverage = 1,
 
-        /// <summary>Cleanliness over 0 to the configured overcoverage maximum.</summary>
+        /// <summary>Cleanliness over 0 to the configured overcoverage maximum. Cool up to 1x target_max_clean, warm beyond it.</summary>
         FloorOverCoverage = 2,
     }
 
@@ -39,7 +39,7 @@ namespace RobotVacuum.Sim
         public const float DwellTargetScalar = 2f;
 
         /// <summary>
-        /// Default top of the OverCoverage and Cleanliness ranges, as a multiple of target_max_clean.
+        /// Default top of the OverCoverage range, as a multiple of target_max_clean (Cleanliness stops at the target).
         /// Users can change this per run; values below 1 are clamped to 1.
         /// </summary>
         public static float OverCoverageTargetScalar = 2f;
@@ -77,7 +77,7 @@ namespace RobotVacuum.Sim
             new Color(0x4B / 255f, 0x00 / 255f, 0x82 / 255f), // true indigo after red
         };
 
-        /// <summary>Coverage, Cleanliness and OverCoverage, from 1x target_max_clean up to the top of the range.</summary>
+        /// <summary>Coverage and OverCoverage, from 1x target_max_clean up to the top of the range (Cleanliness ends at the target).</summary>
         public static readonly Color[] WarmSpectrum =
         {
             new Color(0.98f, 0.90f, 0.18f), // yellow
