@@ -144,8 +144,8 @@ python -m vacuumctl run examples/campaign.example.json --nodes 8
 python -m vacuumctl run examples/slam-custom.example.json --nodes 4   # SLAM + a custom .cs algorithm
 ```
 
-Algorithms are named by catalog id (`RandomBounce`, `BoustrophedonSweep`, `BoustrophedonCrawl`, `Legacy.Spiral`, ...,
-or a custom algorithm's `Namespace.Class`); the old names `Spiral`, `WallFollow`, `Lawnmower` still work. Each
+Algorithms are named by catalog id (`RandomBounce`, `BoustrophedonSweep`, `BoustrophedonCrawl`, `Sheep`, `Mouse`,
+or a custom algorithm's `Namespace.Class`); the removed patterns `Spiral`, `WallFollow` and `Lawnmower` are rejected. Each
 configuration can set `sensing` (SLAM, noise, lidar range/angle/rays, floor sensor). See `docs/job-format.md`.
 
 `run` = `up` (provision) → `submit` → `wait` (live progress) → `fetch` (download + statistics) → `down`

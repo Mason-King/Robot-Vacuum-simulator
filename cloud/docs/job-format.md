@@ -94,19 +94,21 @@ Runs are generated in this order, numbered from 0: **floor plan → configuratio
 
 A run's algorithm can be written as:
 
-| Built-in id | Display name | SLAM | Also accepted |
-|---|---|---|---|
-| `RandomBounce` | Random | yes | |
-| `BoustrophedonSweep` | Boustrophedon Sweep | yes | |
-| `BoustrophedonCrawl` | Boustrophedon Crawl | yes | |
-| `Legacy.Spiral` | Spiral | no | `Spiral` |
-| `Legacy.WallFollow` | Wall follow | no | `WallFollow` |
-| `Legacy.Lawnmower` | Lawnmower | no | `Lawnmower` |
+| Built-in id | Display name | SLAM |
+|---|---|---|
+| `RandomBounce` | Random | yes |
+| `BoustrophedonSweep` | Boustrophedon Sweep | yes |
+| `BoustrophedonCrawl` | Boustrophedon Crawl | yes |
+| `Sheep` | Sheep | yes |
+| `Mouse` | Mouse | yes |
 
 or a custom algorithm's id, which is its `Namespace.ClassName` (or its display name). Both `vacuumctl` and the build
-rewrite every run's algorithm to the catalog id, so results always say `Legacy.Spiral` even if you wrote `spiral`. A
-configuration with `sensing.slam` on cannot use an algorithm that doesn't support SLAM (the legacy patterns don't); the
-job is rejected before anything runs.
+rewrite every run's algorithm to the catalog id, so results always say `BoustrophedonSweep` even if you wrote
+`boustrophedon sweep`. A configuration with `sensing.slam` on cannot use a custom algorithm that doesn't support SLAM;
+the job is rejected before anything runs.
+
+The old patterns `Spiral`, `WallFollow` and `Lawnmower` (`Legacy.*`) were removed from the simulator. A job that names
+one is rejected (`vacuumctl validate` says which); older results that contain them still import and report.
 
 ### Custom algorithms (3.8)
 
@@ -136,7 +138,7 @@ See `examples/slam-custom.example.json` and `examples/algorithms/LongStraights.c
 
 ## `runs[]`
 
-`{ "runIndex": 0, "floorPlan": 0, "configuration": 0, "algorithm": "Legacy.Spiral", "seed": 7 }` — `floorPlan` and
+`{ "runIndex": 0, "floorPlan": 0, "configuration": 0, "algorithm": "BoustrophedonSweep", "seed": 7 }` — `floorPlan` and
 `configuration` are indices into the lists above. `runIndex` values must be unique.
 
 ## `execution`

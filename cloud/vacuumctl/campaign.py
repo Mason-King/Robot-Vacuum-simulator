@@ -18,17 +18,19 @@ SCHEMA_VERSION = 1
 # A campaign ID becomes an S3 prefix and an IAM resource name (compute.yaml CampaignScope). Same rule as HeadlessJob.cs.
 CAMPAIGN_ID_PATTERN = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$")
 
-# The built-in algorithms (AlgorithmCatalog in CleaningAlgorithm.cs): id -> (display name, supports SLAM).
+# The built-in algorithms, in catalog order (AlgorithmCatalog in CleaningAlgorithm.cs): id -> (display name, supports
+# SLAM). tests/test_campaign.py checks this list against the C# catalog both ways.
 BUILTIN_ALGORITHMS = {
     "RandomBounce": ("Random", True),
     "BoustrophedonSweep": ("Boustrophedon Sweep", True),
     "BoustrophedonCrawl": ("Boustrophedon Crawl", True),
-    "Legacy.Spiral": ("Spiral", False),
-    "Legacy.WallFollow": ("Wall follow", False),
-    "Legacy.Lawnmower": ("Lawnmower", False),
+    "Sheep": ("Sheep", True),
+    "Mouse": ("Mouse", True),
 }
-# The old MovementPattern names still work and mean the legacy built-ins.
-ALGORITHM_ALIASES = {"spiral": "Legacy.Spiral", "wallfollow": "Legacy.WallFollow", "lawnmower": "Legacy.Lawnmower"}
+# The legacy patterns were removed from the simulator; the build rejects them. Named here only so validate can say so.
+REMOVED_ALGORITHMS = {"spiral": "Spiral", "legacy.spiral": "Spiral", "wallfollow": "Wall follow",
+                      "wall follow": "Wall follow", "legacy.wallfollow": "Wall follow", "lawnmower": "Lawnmower",
+                      "legacy.lawnmower": "Lawnmower"}
 ALGORITHMS = list(BUILTIN_ALGORITHMS)  # kept for older callers
 
 CORRECTION_QUALITIES = ["Performance", "Balanced", "Reliable"]
@@ -279,8 +281,7 @@ def known_plugins(job, shipped=None):
 
 def resolve_algorithm(name, plugins=()):
     """(catalog id, display name, supports SLAM or None) for an algorithm name, or None if it is unknown. Accepts a
-    catalog id, an old pattern name (Spiral, WallFollow, Lawnmower) or a display name, in any case - the same rules
-    as HeadlessJob.ResolveAlgorithmId."""
+    catalog id or a display name, in any case - the same rules as HeadlessJob.ResolveAlgorithmId."""
     text = str(name or "").strip()
     if not text:
         return None
@@ -291,9 +292,6 @@ def resolve_algorithm(name, plugins=()):
     for plugin in plugins:
         if plugin["id"].lower() == low:
             return plugin["id"], plugin["name"] or plugin["id"], plugin["slam"]
-    if low in ALGORITHM_ALIASES:
-        algorithm_id = ALGORITHM_ALIASES[low]
-        return algorithm_id, BUILTIN_ALGORITHMS[algorithm_id][0], BUILTIN_ALGORITHMS[algorithm_id][1]
     if low == "randombounce":
         return "RandomBounce", "Random", True
     for algorithm_id, (label, slam) in BUILTIN_ALGORITHMS.items():
@@ -516,9 +514,13 @@ def validate(job):
             if ("?", run.get("algorithm")) not in reported:
                 reported.add(("?", run.get("algorithm")))
                 known = list(BUILTIN_ALGORITHMS) + [p["id"] for p in plugins]
-                errors.append(f'run {index}: unknown algorithm "{run.get("algorithm")}". Known: {", ".join(known)} '
-                              f"(Spiral, WallFollow and Lawnmower also work). A custom algorithm must be in the project's "
-                              f"Algorithms folder or listed in algorithmFiles.")
+                removed = REMOVED_ALGORITHMS.get(str(run.get("algorithm") or "").strip().lower())
+                if removed:
+                    errors.append(f'run {index}: the "{removed}" algorithm was removed from the simulator. '
+                                  f"Choose one of: {', '.join(known)}.")
+                else:
+                    errors.append(f'run {index}: unknown algorithm "{run.get("algorithm")}". Known: {", ".join(known)}. '
+                                  f"A custom algorithm must be in the project's Algorithms folder or listed in algorithmFiles.")
         elif isinstance(run.get("configuration"), int) and 0 <= run["configuration"] < len(configs):
             config = configs[run["configuration"]]
             if (config.get("sensing") or {}).get("slam") and resolved[2] is False and (config.get("name"), resolved[0]) not in reported:
@@ -552,7 +554,8 @@ def prepare(path, shard_count=None, campaign_id=None):
     errors = validate(job)
     if errors:
         raise CampaignError(errors)
-    # Record every run by catalog id, as the node will ("spiral" -> "Legacy.Spiral"), so results and manifest agree.
+    # Record every run by catalog id, as the node will ("boustrophedon sweep" -> "BoustrophedonSweep"), so results and
+    # manifest agree.
     plugins = known_plugins(job)
     for run in job["runs"]:
         run["algorithm"] = _parse_algorithm(run["algorithm"], plugins)

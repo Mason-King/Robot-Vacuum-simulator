@@ -47,7 +47,7 @@
   ],
 
   "sweep": {
-    "algorithms": [ "RandomBounce", "BoustrophedonSweep", "BoustrophedonCrawl", "Lawnmower" ],
+    "algorithms": [ "RandomBounce", "BoustrophedonSweep", "BoustrophedonCrawl", "Sheep" ],
     "seedStart": 1,
     "seedCount": 20
   },

@@ -549,7 +549,48 @@ namespace RobotVacuum.Headless
         static void Quit(int code)
         {
             Debug.Log($"[headless] Exiting with code {code}.");
+
+            // An algorithm thread abandoned as a zombie (one that would not stop, see AlgorithmHost) makes Mono's own
+            // shutdown fail: it can't abort the thread and the process crashes, so the exit code (10, say) is lost and
+            // whoever started the job sees a crash. Everything is written by now (results.json, heartbeat, the log),
+            // so end the process directly with the code instead.
+            int zombies = AlgorithmHost.LiveZombies;
+            if (zombies > 0 && !Application.isEditor)
+            {
+                Debug.Log($"[headless] {zombies} abandoned algorithm thread(s) still running: ending the process directly.");
+                ProcessExit.Now(code);
+            }
+
             Application.Quit(code);
+        }
+    }
+
+    /// <summary>Ends this process at once with an exit code, skipping the runtime's shutdown.</summary>
+    static class ProcessExit
+    {
+        [System.Runtime.InteropServices.DllImport("kernel32.dll")]
+        static extern IntPtr GetCurrentProcess();
+
+        [System.Runtime.InteropServices.DllImport("kernel32.dll")]
+        static extern bool TerminateProcess(IntPtr process, uint exitCode);
+
+        [System.Runtime.InteropServices.DllImport("libc", EntryPoint = "_exit")]
+        static extern void PosixExit(int status);
+
+        /// <summary>Returns only if the platform call isn't available; the caller then quits the normal way.</summary>
+        public static void Now(int code)
+        {
+            try
+            {
+                if (Application.platform == RuntimePlatform.WindowsPlayer || Application.platform == RuntimePlatform.WindowsServer)
+                    TerminateProcess(GetCurrentProcess(), (uint)code);
+                else
+                    PosixExit(code);
+            }
+            catch (Exception ex)
+            {
+                Debug.LogWarning($"[headless] Could not end the process directly ({ex.GetType().Name}); quitting normally.");
+            }
         }
     }
 }
