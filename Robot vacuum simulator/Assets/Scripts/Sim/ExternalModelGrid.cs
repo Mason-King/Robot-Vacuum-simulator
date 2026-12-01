@@ -548,8 +548,18 @@ namespace RobotVacuumSim.EnvironmentModel
             if (level == null) return false;
             Vector2 world = GridIndexToWorldCenter(row, col);
             Vector2 point = levelRenderer != null ? levelRenderer.WorldToLevel(world) : world;
-            return level.RoomIndexAt(point) < 0;
+            return !IsFloorAt(level, point);
         }
+
+        // ------------------------------------------------------------------
+        // Floor is inside a room and not inside a wall. Walls are centred on
+        // the room outlines, so the inner half of each wall's thickness lies
+        // inside the room polygon: those cells are solid wall, not floor the
+        // robot left dirty (they were ~9% of the sample apartment's "floor").
+        // Doorway gaps are floor (IsInsideWall excludes them).
+        // ------------------------------------------------------------------
+        public static bool IsFloorAt(LevelData level, Vector2 levelPoint) =>
+            level.RoomIndexAt(levelPoint) >= 0 && !LevelGeometry.IsInsideWall(level, levelPoint);
 
         // ------------------------------------------------------------------
         // Copies the grid into a plain saveable object (see
@@ -656,10 +666,11 @@ namespace RobotVacuumSim.EnvironmentModel
                         Vector2 center = GridIndexToWorldCenter(row, col);
                         if (!Poly2D.ContainsPoint(footprint, center)) continue;
 
-                        // Only floor counts: cells outside every room were never
-                        // floor the robot could clean in the first place.
+                        // Only floor counts: cells outside every room or inside a wall
+                        // were never floor the robot could clean in the first place
+                        // (and are already off-floor, so must not be counted twice).
                         Vector2 levelPoint = levelRenderer != null ? levelRenderer.WorldToLevel(center) : center;
-                        if (level.RoomIndexAt(levelPoint) < 0) continue;
+                        if (!IsFloorAt(level, levelPoint)) continue;
 
                         SetNonCleanable(row, col, true);
                     }
@@ -668,8 +679,9 @@ namespace RobotVacuumSim.EnvironmentModel
         }
 
         // ------------------------------------------------------------------
-        // Marks every cell whose centre lies outside all rooms, so the
-        // bounding box's empty corners don't count as floor left dirty.
+        // Marks every cell whose centre lies outside all rooms or inside a
+        // wall's thickness, so the bounding box's empty corners and the walls
+        // themselves don't count as floor left dirty.
         // ------------------------------------------------------------------
         void MarkOffFloorCells()
         {
@@ -679,7 +691,7 @@ namespace RobotVacuumSim.EnvironmentModel
                 {
                     Vector2 center = GridIndexToWorldCenter(row, col);
                     Vector2 levelPoint = levelRenderer != null ? levelRenderer.WorldToLevel(center) : center;
-                    bool off = level.RoomIndexAt(levelPoint) < 0;
+                    bool off = !IsFloorAt(level, levelPoint);
                     if (cells[row, col].isOffFloor == off) continue;
 
                     if (!cells[row, col].isNonCleanable)
