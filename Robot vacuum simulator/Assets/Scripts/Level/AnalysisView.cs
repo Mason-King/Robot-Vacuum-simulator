@@ -101,15 +101,17 @@ namespace RobotVacuum.LevelEditor
             AddToClassList("le-screen");
 
             var header = Ui.PageHeader(this, "Analysis", "Start screen", () => BackRequested?.Invoke(), out subtitle);
-            var folder = Ui.Button(header, "Data folder", IconKind.Save,
+            header.AddToClassList("le-analysis__topbar");
+            var actions = Ui.Div(header, "le-analysis__actions");
+            var folder = Ui.Button(actions, "Data folder", IconKind.Save,
                 () => FloorPlanFiles.Reveal(Application.persistentDataPath), "le-btn--ghost");
             Ui.Tooltip(folder, "Open the folder holding every run's telemetry CSVs and replays, and each batch's results file and CSV");
-            reportButton = Ui.Button(header, "Full report", IconKind.Chart, ExportFullReport, "le-btn--ghost");
+            reportButton = Ui.Button(actions, "Full report", IconKind.Chart, ExportFullReport, "le-btn--ghost");
             Ui.Tooltip(reportButton, "Compare every recorded run and batch trial across algorithms and conditions with significance tests, and save the report (Markdown + CSV)");
-            var import = Ui.Button(header, "Import results", IconKind.Plus, () => CampaignImportView.Show(overlay, Reload), "le-btn--ghost");
+            var import = Ui.Button(actions, "Import results", IconKind.Plus, () => CampaignImportView.Show(overlay, Reload), "le-btn--ghost");
             Ui.Tooltip(import, "Bring in a cloud campaign fetched with vacuumctl, or a local headless campaign");
-            clearButton = Ui.Button(header, "Clear history", IconKind.Trash, ConfirmClear, "le-btn--ghost");
-            Ui.Button(header, "Start simulation", IconKind.Play, () => SimulateRequested?.Invoke(), "le-btn--primary");
+            clearButton = Ui.Button(actions, "Clear history", IconKind.Trash, ConfirmClear, "le-btn--ghost");
+            Ui.Button(actions, "Start simulation", IconKind.Play, () => SimulateRequested?.Invoke(), "le-btn--primary");
 
             body = Ui.Div(this, "le-analysis");
             Reload(focusedId);
@@ -1068,19 +1070,21 @@ namespace RobotVacuum.LevelEditor
             Ui.Text(cell, text, "le-bar-cell__value");
         }
 
-        static void Kpi(VisualElement parent, string label, string value, string note, float? fraction = null, string tone = null)
+        static void Kpi(VisualElement parent, string label, string value, string note, float? fraction = null,
+            string tone = null)
         {
             var tile = Ui.Div(parent, "le-kpi");
             Ui.Text(tile, label, "le-kpi__label");
-            var valueLabel = Ui.Text(tile, value, "le-kpi__value");
-            if (tone == "low") valueLabel.AddToClassList("le-kpi__value--low");
-
             if (fraction.HasValue)
             {
                 var track = Ui.Div(tile, "le-kpi__track");
                 var fill = Ui.Div(track, $"le-kpi__fill le-tone--{tone ?? "accent"}");
                 fill.style.width = Length.Percent(Mathf.Clamp01(fraction.Value) * 100f);
             }
+
+            var valueLabel = Ui.Text(tile, value,
+                fraction.HasValue ? "le-kpi__value le-kpi__value--tracked" : "le-kpi__value");
+            if (tone == "low") valueLabel.AddToClassList("le-kpi__value--low");
 
             if (!string.IsNullOrEmpty(note)) Ui.Text(tile, note, "le-kpi__note");
         }
