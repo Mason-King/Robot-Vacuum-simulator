@@ -9,7 +9,9 @@ namespace RobotVacuum.LevelEditor
     /// get their own clicks and the floor plan gets the rest:
     ///   * the mouse wheel zooms toward the pointer;
     ///   * dragging with any mouse button pans;
-    ///   * double-click, F, or the bar's Fit button fits the whole floor plan again.
+    ///   * double-click, F, or the bar's Fit button fits the whole floor plan again;
+    ///   * hovering and single clicks are passed on (<see cref="Hovered"/>, <see cref="Clicked"/>) for the room
+    ///     read-out and placing furniture mid-run.
     /// Display only: the camera is never read by the simulation, so runs and their results are unchanged.
     /// Uses UI Toolkit events, so this assembly needs no reference to the Input System package.
     /// </summary>
@@ -35,6 +37,18 @@ namespace RobotVacuum.LevelEditor
         float lastClickTime = -1f; // real time of the last left click that wasn't a drag (double-click detection)
         Vector2 lastClickAt;
 
+        /// <summary>
+        /// A single left click on the floor plan (not a drag), with the world point under it. Return true to take the
+        /// click (e.g. to place furniture): it then never counts toward a double-click.
+        /// </summary>
+        public Func<Vector2, bool> Clicked;
+
+        /// <summary>The pointer moved over the floor plan (not while dragging): world point and layer position.</summary>
+        public event Action<Vector2, Vector2> Hovered;
+
+        /// <summary>The pointer left the floor plan (onto a bar, a menu, or off the window), or a drag began.</summary>
+        public event Action HoverEnded;
+
         /// <summary>Adds the view layer as the first (lowest) child of <paramref name="screen"/>.</summary>
         /// <param name="worldBounds">The floor plan's bounds in world space, or null when there is no run.</param>
         public SimViewControl(VisualElement screen, Func<Rect?> worldBounds)
@@ -54,6 +68,24 @@ namespace RobotVacuum.LevelEditor
             layer.RegisterCallback<PointerMoveEvent>(OnPointerMove);
             layer.RegisterCallback<PointerUpEvent>(OnPointerUp);
             layer.RegisterCallback<PointerCaptureOutEvent>(_ => dragPointer = -1);
+            layer.RegisterCallback<PointerLeaveEvent>(_ => HoverEnded?.Invoke());
+        }
+
+        /// <summary>The world point under a layer position (panel coordinates, y down), or null with no camera.</summary>
+        public Vector2? WorldAt(Vector2 local)
+        {
+            var camera = Camera;
+            return camera != null ? (Vector2)ToWorld(camera, local) : (Vector2?)null;
+        }
+
+        /// <summary>Where a world point shows on the layer (panel coordinates, y down), or null with no camera.</summary>
+        public Vector2? LocalOf(Vector2 world)
+        {
+            var camera = Camera;
+            Rect area = layer.worldBound;
+            if (camera == null || area.width <= 0f || area.height <= 0f || Screen.width <= 0 || Screen.height <= 0) return null;
+            Vector3 screen = camera.WorldToScreenPoint(new Vector3(world.x, world.y, 0f));
+            return new Vector2(screen.x / Screen.width * area.width, (1f - screen.y / Screen.height) * area.height);
         }
 
         static Camera Camera => Camera.main;
@@ -112,12 +144,21 @@ namespace RobotVacuum.LevelEditor
 
         void OnPointerMove(PointerMoveEvent evt)
         {
-            if (evt.pointerId != dragPointer) return;
             var camera = Camera;
+            if (evt.pointerId != dragPointer)
+            {
+                if (camera != null) Hovered?.Invoke(ToWorld(camera, evt.localPosition), evt.localPosition);
+                return;
+            }
             if (camera == null) return;
 
             Vector2 now = evt.localPosition;
-            if (!dragMoved && (now - dragLast).magnitude < DragThreshold) return;
+            if (!dragMoved && (now - dragLast).magnitude < DragThreshold)
+            {
+                Hovered?.Invoke(ToWorld(camera, now), now);
+                return;
+            }
+            if (!dragMoved) HoverEnded?.Invoke();
             dragMoved = true;
             Move(camera, ToWorld(camera, dragLast) - ToWorld(camera, now));
             dragLast = now;
@@ -129,12 +170,18 @@ namespace RobotVacuum.LevelEditor
             if (evt.pointerId != dragPointer) return;
             dragPointer = -1;
             if (layer.HasPointerCapture(evt.pointerId)) layer.ReleasePointer(evt.pointerId);
-            if (evt.button == 0 && !dragMoved)
+            var camera = Camera;
+            if (evt.button == 0 && !dragMoved && camera != null && Clicked != null && Clicked(ToWorld(camera, evt.localPosition)))
+            {
+                lastClickTime = -1f; // taken: not the first half of a double-click
+            }
+            else if (evt.button == 0 && !dragMoved)
             {
                 lastClickTime = Time.unscaledTime;
                 lastClickAt = evt.localPosition;
             }
             else lastClickTime = -1f;
+            if (camera != null) Hovered?.Invoke(ToWorld(camera, evt.localPosition), evt.localPosition);
             evt.StopPropagation();
         }
 
