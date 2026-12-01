@@ -65,7 +65,11 @@ namespace RobotVacuum.Algorithms
         public const float ArcPointSpacingMeters = 0.08f;
 
         /// <summary>The edge run keeps the body this far (beyond its radius) from the wall as mapped. Paths elsewhere keep the planner's margin.</summary>
-        public const float EdgeMarginMeters = 0.02f;
+        /// 0.005: the preloaded map places a wall's face within ±half a cell (±2.5 cm) of the real face, so at 0.02 the
+        /// body ran 0–4.5 cm (median ~4) off the wall and the brush, which is the body, left the strip by every wall
+        /// dirty: about a tenth of the reachable floor in the sample apartment. Closer, the body sometimes touches the
+        /// wall lightly, which the driver handles as a graze.
+        public const float EdgeMarginMeters = 0.005f;
 
         /// <summary>The same, in a SLAM run: walls drawn from the lidar are less exact, and every bump disturbs the pose.</summary>
         public const float SlamEdgeMarginMeters = 0.03f;

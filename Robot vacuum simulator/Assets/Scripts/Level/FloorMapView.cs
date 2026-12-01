@@ -15,16 +15,13 @@ namespace RobotVacuum.LevelEditor
     {
         const float Padding = 14f;
 
-        // Sequential single hue: clean floor shows as the accent colour, dirty floor stays dark.
-        static readonly Color Clean = new Color(0.357f, 0.553f, 0.937f, 0.92f);
-        static readonly Color Dirty = new Color(0.937f, 0.353f, 0.404f, 0.55f);
-
         readonly LevelSnapshot level;
         readonly FloorPalette palette;
         readonly List<WallSegment> walls;
         readonly VisualElement heatmap;
         readonly VisualElement overlay;
         Texture2D texture;
+        bool ownsTexture;
         Rect mapRect;
         List<Vector2> path;
         int pathCount;
@@ -56,7 +53,11 @@ namespace RobotVacuum.LevelEditor
             RegisterCallback<DetachFromPanelEvent>(_ => ReleaseTexture());
         }
 
-        /// <summary>Shows a coverage map: cleanliness 0–1 per block, -1 for no floor, covering <paramref name="rect"/>.</summary>
+        /// <summary>
+        /// Shows a coverage map: cleanliness 0–1 per block (a fraction of the target), -1 for no floor, covering
+        /// <paramref name="rect"/>. Coloured like the simulator's Floor Cleanliness heatmap (<see cref="HeatmapColors"/>),
+        /// so the replay, batch averages and the full heat map all read the same way.
+        /// </summary>
         public void SetCoverage(float[] values, int width, int height, Rect rect)
         {
             if (values == null || width <= 0 || height <= 0 || values.Length != width * height)
@@ -65,7 +66,7 @@ namespace RobotVacuum.LevelEditor
                 return;
             }
 
-            if (texture == null || texture.width != width || texture.height != height)
+            if (texture == null || !ownsTexture || texture.width != width || texture.height != height)
             {
                 ReleaseTexture();
                 texture = new Texture2D(width, height, TextureFormat.RGBA32, false)
@@ -74,14 +75,49 @@ namespace RobotVacuum.LevelEditor
                     wrapMode = TextureWrapMode.Clamp,
                     hideFlags = HideFlags.DontSave,
                 };
+                ownsTexture = true;
             }
 
+            var palette = HeatmapColors.Palette(HeatmapMode.FloorCleanliness);
             var pixels = new Color32[values.Length];
             for (int i = 0; i < values.Length; i++)
-                pixels[i] = values[i] < 0f ? new Color32(0, 0, 0, 0) : (Color32)Color.Lerp(Dirty, Clean, values[i]);
+            {
+                if (values[i] < 0f)
+                {
+                    pixels[i] = CoverageImage.Outside;
+                    continue;
+                }
+                // The values are fractions of the target, so the target is 1 here.
+                int index = HeatmapColors.PaletteIndex(
+                    HeatmapColors.Normalize(HeatmapMode.FloorCleanliness, 0f, Mathf.Clamp01(values[i]), 1f));
+                Color32 color = index == 0 ? CoverageImage.Untouched : palette[index];
+                color.a = 255;
+                pixels[i] = color;
+            }
             texture.SetPixels32(pixels);
             texture.Apply(false);
 
+            mapRect = rect;
+            heatmap.style.backgroundImage = new StyleBackground(texture);
+            Ui.SetVisible(heatmap, true);
+            PlaceHeatmap();
+        }
+
+        /// <summary>
+        /// Shows a ready-made heat map image (<see cref="CoverageImage"/>) covering <paramref name="rect"/> in floor-plan
+        /// coordinates. The view takes ownership of the texture and destroys it when replaced or detached.
+        /// </summary>
+        public void SetHeatmapImage(Texture2D image, Rect rect)
+        {
+            if (image == null)
+            {
+                Ui.SetVisible(heatmap, false);
+                return;
+            }
+
+            ReleaseTexture();
+            texture = image;
+            ownsTexture = true;
             mapRect = rect;
             heatmap.style.backgroundImage = new StyleBackground(texture);
             Ui.SetVisible(heatmap, true);
@@ -233,8 +269,9 @@ namespace RobotVacuum.LevelEditor
         void ReleaseTexture()
         {
             if (texture == null) return;
-            Object.Destroy(texture);
+            if (ownsTexture) Object.Destroy(texture);
             texture = null;
+            ownsTexture = false;
         }
     }
 }
