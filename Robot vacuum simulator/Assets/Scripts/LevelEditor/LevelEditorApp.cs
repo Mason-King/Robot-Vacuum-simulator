@@ -335,13 +335,13 @@ namespace RobotVacuum.LevelEditor
             }
 
             int imported = 0;
-            string lastProblem = null;
+            var problems = new List<string>();
             foreach (string path in paths)
             {
                 var level = FloorPlanFiles.Import(path, Palette, out string problem);
                 if (level == null)
                 {
-                    lastProblem = problem;
+                    problems.Add(string.IsNullOrEmpty(problem) ? $"{System.IO.Path.GetFileName(path)} couldn't be read." : problem);
                     continue;
                 }
 
@@ -354,8 +354,18 @@ namespace RobotVacuum.LevelEditor
             }
 
             library.Refresh();
-            if (imported > 0) overlay.Toast(imported == 1 ? "Imported 1 floor plan" : $"Imported {imported} floor plans");
-            else if (lastProblem != null) overlay.Toast(lastProblem);
+            string done = imported == 1 ? "Imported 1 floor plan" : $"Imported {imported} floor plans";
+            if (problems.Count == 0)
+            {
+                if (imported > 0) overlay.Toast(done);
+            }
+            else
+            {
+                string failed = problems.Count == 1
+                    ? problems[0]
+                    : $"{problems.Count} files couldn't be imported: {string.Join(" ", problems)}";
+                overlay.Toast(imported > 0 ? $"{done}. {failed}" : failed, durationMs: 8000);
+            }
         }
 
         void DuplicateLevel(LevelLibrary.Entry entry)
