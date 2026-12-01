@@ -138,6 +138,7 @@ files, results, statistics and reports stay the same.
 ```
 cd cloud
 python -m vacuumctl validate examples/smoke.json                      # no AWS needed
+python -m vacuumctl validate examples/slam-custom.example.json --exe "C:\path\Robot vacuum simulator.exe"  # + the build's own checks
 python -m vacuumctl local examples/smoke.json --exe "C:\path\Robot vacuum simulator.exe" --processes 4
 python -m vacuumctl run examples/smoke.json --nodes 2          # quick cloud check
 python -m vacuumctl run examples/campaign.example.json --nodes 8
@@ -147,6 +148,11 @@ python -m vacuumctl run examples/slam-custom.example.json --nodes 4   # SLAM + a
 Algorithms are named by catalog id (`RandomBounce`, `BoustrophedonSweep`, `BoustrophedonCrawl`, `Sheep`, `Mouse`,
 or a custom algorithm's `Namespace.Class`); the removed patterns `Spiral`, `WallFollow` and `Lawnmower` are rejected. Each
 configuration can set `sensing` (SLAM, noise, lidar range/angle/rays, floor sensor). See `docs/job-format.md`.
+
+Job files are read strictly: a misspelled or unknown field, a wrong type, a `null` or an impossible floor plan is
+refused with a message, not run on defaults (fields starting with `_` are notes). `validate` also warns about floor
+plans big enough to run out of memory. Carried algorithm code is compiled only by the simulator, so add `--exe` to
+have `validate` run the build's own `-validateOnly` check as well. See `docs/job-format.md` › Strict reading.
 
 `run` = `up` (provision) → `submit` → `wait` (live progress) → `fetch` (download + statistics) → `down`
 (teardown, even on failure or Ctrl-C). Results land in `cloud-results/<campaignId>/campaign_results.json`;

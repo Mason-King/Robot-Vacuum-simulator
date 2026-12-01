@@ -27,6 +27,15 @@ namespace RobotVacuum.Headless
         public string status = "running";
         public List<string> errors = new List<string>();
 
+        /// <summary>Job-wide warnings: floor plans that will run but probably not as meant, or may run out of memory or time.</summary>
+        public List<string> warnings = new List<string>();
+
+        /// <summary>
+        /// <see cref="HeadlessJob.Fingerprint"/> of the job these results belong to. A resumed node refuses an output folder
+        /// whose results have a different fingerprint, so results of an edited job are never mixed in.
+        /// </summary>
+        public string jobFingerprint;
+
         public string startedUtc;
         public string updatedUtc;
         public string finishedUtc;

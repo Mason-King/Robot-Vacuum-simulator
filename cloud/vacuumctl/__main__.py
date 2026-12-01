@@ -39,6 +39,8 @@ def main(argv=None):
     p.add_argument("campaign")
     p.add_argument("--nodes", type=int)
     p.add_argument("--write", help="also save the expanded job file here")
+    p.add_argument("--exe", help="also have this simulator executable check the job (-validateOnly): compiles carried "
+                                 "algorithm code and makes every check a node makes")
 
     p = sub.add_parser("local", help="run a campaign headless on this computer")
     p.add_argument("campaign")
@@ -156,6 +158,15 @@ def main(argv=None):
 
     args = parser.parse_args(argv)
 
+    # A Windows console may not be able to show every character of a floor plan or room name: show a stand-in rather
+    # than stop with an encoding error.
+    for stream in (sys.stdout, sys.stderr):
+        if hasattr(stream, "reconfigure"):
+            try:
+                stream.reconfigure(errors="replace")
+            except (ValueError, OSError):
+                pass
+
     try:
         return dispatch(args)
     except campaigns.CampaignError as error:
@@ -185,6 +196,11 @@ def main(argv=None):
         _log_failure(plain_error(error, getattr(args, "profile", None)), with_traceback=True)
         print(f"Details: {aws_ops.log_file()}", file=sys.stderr)
         return 1
+
+
+def print_warnings(job):
+    for warning in campaigns.warnings(job):
+        print(f"Warning: {warning}")
 
 
 def network_args(p):
@@ -312,8 +328,15 @@ def log_path(args, campaign_id=None):
 def dispatch(args):
     if args.command == "validate":
         job = campaigns.prepare(args.campaign, shard_count=args.nodes)
+        if args.exe:
+            from .local import check_with_simulator
+            check_with_simulator(job, args.exe)
         print(f"OK: \"{job['campaignName']}\" - {len(job['floorPlans'])} floor plan(s), {len(job['configurations'])} "
               f"configuration(s), {len(job['runs'])} run(s) on {job['execution']['shardCount']} node(s).")
+        print_warnings(job)
+        if job.get("algorithmSources") and not args.exe:
+            print("Note: carried algorithm code is compiled and checked by the simulator, not here. Add --exe <simulator> "
+                  "to check it now.")
         if args.write:
             campaigns.save(job, args.write)
             print(f"Expanded job file written to {args.write}")

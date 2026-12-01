@@ -60,9 +60,27 @@ namespace RobotVacuum.Headless
         /// <summary>Notes from loading the job (algorithm load report, replaced files) for the log. Not part of the file.</summary>
         [NonSerialized] public List<string> loadNotes = new List<string>();
 
+        /// <summary>
+        /// Things about the job that will run but probably not as meant, or may run out of memory or time (floor plan
+        /// warnings, see <see cref="FloorPlanChecks"/>). Logged and written to results.json. Not part of the file.
+        /// </summary>
+        [NonSerialized] public List<string> warnings = new List<string>();
+
+        /// <summary>Per floor plan (by index), the warnings every run of that plan carries. Not part of the file.</summary>
+        [NonSerialized] public List<List<string>> planWarnings = new List<List<string>>();
+
+        /// <summary>True when the runs were expanded from <see cref="sweep"/> rather than listed. Not part of the file.</summary>
+        [NonSerialized] bool runsFromSweep;
+
         public const int MaxAlgorithmFiles = 64;
         public const int MaxAlgorithmFileBytes = 1024 * 1024;
         public const int MaxAlgorithmTotalBytes = 4 * 1024 * 1024;
+
+        /// <summary>
+        /// Longest relative path a carried file may have. The files are written under a temporary folder whose own path is
+        /// about 100 characters on Windows, and Windows paths stop working past 260.
+        /// </summary>
+        public const int MaxAlgorithmPathLength = 100;
 
         // ---------------------------------------------------------------- reading
 
@@ -71,10 +89,21 @@ namespace RobotVacuum.Headless
             errors = new List<string>();
             if (!File.Exists(path))
             {
-                errors.Add($"Job file not found: {path}");
+                errors.Add(Directory.Exists(path) ? $"The job file path is a folder, not a file: {path}" : $"Job file not found: {path}");
                 return null;
             }
-            return Parse(File.ReadAllText(path), out errors);
+
+            string text;
+            try
+            {
+                text = File.ReadAllText(path); // reads UTF-8, and UTF-16/32 with a byte order mark
+            }
+            catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException || ex is System.Security.SecurityException)
+            {
+                errors.Add($"Could not read the job file {path}: {ex.Message}");
+                return null;
+            }
+            return Parse(text, out errors);
         }
 
         /// <summary>Parses, fills defaults, expands the sweep and validates. Null (with reasons) if unusable.</summary>
@@ -86,6 +115,10 @@ namespace RobotVacuum.Headless
                 errors.Add("The job file is empty.");
                 return null;
             }
+
+            // Strict reading first: JsonUtility skips unknown fields, wrong types and nulls without a word.
+            errors = JobSchema.Check(json, typeof(HeadlessJob));
+            if (errors.Count > 0) return null;
 
             HeadlessJob job;
             try
@@ -104,9 +137,15 @@ namespace RobotVacuum.Headless
                 return null;
             }
 
+            // Floor plans as written: LevelSnapshot lifts a negative size or wall thickness to its minimum when it reads them.
+            var planErrors = FloorPlanChecks.Refusals(job.floorPlans);
+
             job.Normalise();
             errors = job.Validate();
+            for (int i = planErrors.Count - 1; i >= 0; i--)
+                if (!errors.Contains(planErrors[i])) errors.Insert(0, planErrors[i]);
             if (errors.Count == 0) job.LoadAlgorithms(errors);
+            if (errors.Count == 0) job.CollectWarnings();
             return errors.Count == 0 ? job : null;
         }
 
@@ -126,6 +165,8 @@ namespace RobotVacuum.Headless
             execution ??= new ExecutionSpec();
             algorithmSources ??= new List<AlgorithmSourceFile>();
             loadNotes ??= new List<string>();
+            warnings ??= new List<string>();
+            planWarnings ??= new List<List<string>>();
 
             if (configurations.Count == 0) configurations.Add(new RunConfiguration());
             for (int i = 0; i < configurations.Count; i++)
@@ -144,7 +185,11 @@ namespace RobotVacuum.Headless
             for (int i = 0; i < floorPlans.Count; i++)
                 if (floorPlans[i] != null) floorPlans[i] = LevelSnapshot.Parse(floorPlans[i].ToJson(false));
 
-            if (runs.Count == 0) runs = ExpandSweep(out _);
+            if (runs.Count == 0)
+            {
+                runs = ExpandSweep(out _);
+                runsFromSweep = true;
+            }
         }
 
         /// <summary>Every run the sweep describes, in the documented order. Errors name unknown filters.</summary>
@@ -160,9 +205,10 @@ namespace RobotVacuum.Headless
                 ? sweep.algorithms
                 : new List<string> { AlgorithmCatalog.RandomBounceId };
 
+            // A bad seedCount or a range past the largest seed is reported by Validate; expand what can be expanded.
             var seeds = new List<int>();
             if (sweep.seeds != null && sweep.seeds.Count > 0) seeds.AddRange(sweep.seeds);
-            else for (int s = 0; s < Mathf.Max(1, sweep.seedCount); s++) seeds.Add(sweep.seedStart + s);
+            else for (long s = 0; s < Mathf.Max(1, sweep.seedCount) && sweep.seedStart + s <= int.MaxValue; s++) seeds.Add((int)(sweep.seedStart + s));
 
             int index = 0;
             foreach (int plan in planIndices)
@@ -249,10 +295,8 @@ namespace RobotVacuum.Headless
                         errors.Add($"floorPlans[{i}] \"{plan.name}\" room \"{room.name}\": floorIndex {room.floorIndex} is out of range 0-{floorNames.Count - 1}.");
                 }
 
-                foreach (var doorway in plan.doorways)
-                    if (doorway != null && (doorway.roomA >= plan.rooms.Count || doorway.roomB >= plan.rooms.Count))
-                        errors.Add($"floorPlans[{i}] \"{plan.name}\": a doorway links a room index that doesn't exist.");
             }
+            errors.AddRange(FloorPlanChecks.Refusals(floorPlans));
 
             // Configurations
             var configNames = new List<string>();
@@ -299,6 +343,15 @@ namespace RobotVacuum.Headless
                         errors.Add($"{at}.floorEfforts: unknown floor \"{effort.floor}\".");
                     Range(errors, $"{at}.floorEfforts[{effort.floor}]", effort.effort, FloorTuning.MinCleaningEffort, FloorTuning.MaxCleaningEffort);
                 }
+            }
+
+            // The sweep's seeds, when the runs come from it
+            if (runsFromSweep && (sweep.seeds == null || sweep.seeds.Count == 0))
+            {
+                if (sweep.seedCount < 1)
+                    errors.Add($"sweep.seedCount = {sweep.seedCount}: give at least 1 (or list the seeds in sweep.seeds).");
+                else if ((long)sweep.seedStart + sweep.seedCount - 1 > int.MaxValue)
+                    errors.Add($"sweep: seeds {sweep.seedStart} to {(long)sweep.seedStart + sweep.seedCount - 1} go past the largest seed, {int.MaxValue}.");
             }
 
             // Sweep filters that name a floor plan or configuration that doesn't exist
@@ -353,8 +406,10 @@ namespace RobotVacuum.Headless
                     errors.Add($"{at}: only C# source files (.cs) can be carried in a job.");
                 else if (Array.Exists(parts, p => p.StartsWith("_") || p.StartsWith(".")))
                     errors.Add($"{at}: names starting with '_' or '.' are skipped by the loader, so this file would never be used.");
-                else if (path.IndexOfAny(Path.GetInvalidPathChars()) >= 0)
+                else if (path.IndexOfAny(Path.GetInvalidPathChars()) >= 0 || Array.Exists(parts, p => p.IndexOfAny(Path.GetInvalidFileNameChars()) >= 0))
                     errors.Add($"{at}: the path has characters that can't be used in a file name.");
+                else if (path.Length > MaxAlgorithmPathLength)
+                    errors.Add($"{at}: the path is {path.Length} characters long; keep it to {MaxAlgorithmPathLength} or fewer.");
                 if (!paths.Add(path)) errors.Add($"{at}: the same path is given twice.");
 
                 int bytes = System.Text.Encoding.UTF8.GetByteCount(file.source ?? string.Empty);
@@ -381,7 +436,15 @@ namespace RobotVacuum.Headless
             if (algorithmSources.Count > 0)
             {
                 string folder = Path.Combine(Path.GetTempPath(), "robot-vacuum-algorithms", Guid.NewGuid().ToString("N"));
-                WriteAlgorithmFolder(folder);
+                try
+                {
+                    WriteAlgorithmFolder(folder);
+                }
+                catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException || ex is ArgumentException || ex is NotSupportedException)
+                {
+                    errors.Add($"algorithmSources: the files could not be written to {folder}: {ex.Message}");
+                    return;
+                }
                 report = AlgorithmCatalog.RescanFolder(folder);
             }
             else
@@ -423,6 +486,59 @@ namespace RobotVacuum.Headless
                 if (refusal != null && reported.Add(config.name + "|" + id))
                     errors.Add($"run {run.runIndex} (configuration \"{config.name}\"): {refusal}");
             }
+        }
+
+        /// <summary>Fills <see cref="warnings"/> and <see cref="planWarnings"/> from the floor plans and the cell sizes they run at.</summary>
+        void CollectWarnings()
+        {
+            warnings.Clear();
+            planWarnings.Clear();
+            for (int i = 0; i < floorPlans.Count; i++)
+            {
+                var cellSizes = new List<float>();
+                foreach (var run in runs)
+                    if (run != null && run.floorPlan == i && run.configuration >= 0 && run.configuration < configurations.Count)
+                        cellSizes.Add(configurations[run.configuration].simulation.cellSizeMeters);
+
+                var found = cellSizes.Count > 0 ? FloorPlanChecks.Warnings(floorPlans[i], i, cellSizes) : new List<string>();
+                planWarnings.Add(found);
+                warnings.AddRange(found);
+            }
+        }
+
+        /// <summary>
+        /// A digest of everything that decides a run's result: floor types, floor plans, configurations, the runs, carried
+        /// algorithms and the wall-clock limit. A resumed node compares it with the one in results.json, so results of an
+        /// edited job are never mixed with the new ones. Names, descriptions and reporting settings are left out, so
+        /// renaming the campaign doesn't stop a resume.
+        /// </summary>
+        public string Fingerprint()
+        {
+            var data = new FingerprintData
+            {
+                schemaVersion = schemaVersion,
+                floorTypes = floorTypes,
+                floorPlans = floorPlans,
+                configurations = configurations,
+                runs = runs,
+                algorithmSources = algorithmSources,
+                maxRealSecondsPerRun = execution.maxRealSecondsPerRun,
+            };
+            byte[] bytes = System.Text.Encoding.UTF8.GetBytes(JsonUtility.ToJson(data, false));
+            using (var sha = System.Security.Cryptography.SHA256.Create())
+                return BitConverter.ToString(sha.ComputeHash(bytes)).Replace("-", string.Empty).ToLowerInvariant();
+        }
+
+        [Serializable]
+        sealed class FingerprintData
+        {
+            public int schemaVersion;
+            public List<FloorTypeSpec> floorTypes;
+            public List<LevelSnapshot> floorPlans;
+            public List<RunConfiguration> configurations;
+            public List<RunSpec> runs;
+            public List<AlgorithmSourceFile> algorithmSources;
+            public float maxRealSecondsPerRun;
         }
 
         void WriteAlgorithmFolder(string folder)

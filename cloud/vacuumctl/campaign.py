@@ -6,12 +6,15 @@ reported on your machine, before anything is uploaded or paid for. Keep the two 
 and ranges are listed in cloud/docs/job-format.md).
 """
 
+import codecs
 import copy
 import datetime
 import json
 import os
 import re
 import uuid
+
+from . import floorplans, schema
 
 SCHEMA_VERSION = 1
 
@@ -37,6 +40,8 @@ CORRECTION_QUALITIES = ["Performance", "Balanced", "Reliable"]
 MAX_ALGORITHM_FILES = 64
 MAX_ALGORITHM_FILE_BYTES = 1024 * 1024
 MAX_ALGORITHM_TOTAL_BYTES = 4 * 1024 * 1024
+MAX_ALGORITHM_PATH_LENGTH = 100  # HeadlessJob.MaxAlgorithmPathLength
+MAX_SEED = 2147483647
 
 # The project's own Algorithms folder: shipped next to every build, so its algorithms exist on every node.
 SHIPPED_ALGORITHMS_FOLDER = os.path.normpath(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..",
@@ -171,33 +176,93 @@ def new_campaign_id(name):
     return f"{slug}-{stamp}-{uuid.uuid4().hex[:4]}"
 
 
+def _reject_constant(name):
+    raise ValueError(f"{name} isn't allowed in JSON; give a number")
+
+
+def _no_duplicates(pairs):
+    seen = {}
+    for key, value in pairs:
+        if key in seen:
+            raise ValueError(f'the field "{key}" is given twice in one object')
+        seen[key] = value
+    return seen
+
+
+def read_json(path, what="The campaign file"):
+    """A JSON file as Python values, or CampaignError with a plain reason (never a traceback). Reads UTF-8, and UTF-16 or
+    UTF-32 with a byte order mark, as the simulator does."""
+    try:
+        with open(path, "rb") as handle:
+            raw = handle.read()
+    except FileNotFoundError:
+        raise CampaignError([f"{what} was not found: {path}"])
+    except IsADirectoryError:
+        raise CampaignError([f"{what} path is a folder, not a file: {path}"])
+    except OSError as error:
+        raise CampaignError([f"{what} could not be read ({path}): {error.strerror or error}"])
+
+    if raw.startswith((codecs.BOM_UTF32_LE, codecs.BOM_UTF32_BE)):
+        encoding = "utf-32"
+    elif raw.startswith((codecs.BOM_UTF16_LE, codecs.BOM_UTF16_BE)):
+        encoding = "utf-16"
+    else:
+        encoding = "utf-8-sig"
+    try:
+        text = raw.decode(encoding)
+    except UnicodeDecodeError as error:
+        raise CampaignError([f"{what} is not UTF-8 text ({path}): {error.reason} at byte {error.start}. Save it as UTF-8."])
+    if not text.strip():
+        raise CampaignError([f"{what} is empty: {path}"])
+
+    try:
+        return json.loads(text, parse_constant=_reject_constant, object_pairs_hook=_no_duplicates)
+    except json.JSONDecodeError as error:
+        hint = " (comments aren't allowed in JSON; use a field whose name starts with _ for a note)" if error.msg.startswith("Expecting") and \
+            text[error.pos:error.pos + 2] in ("//", "/*") else ""
+        raise CampaignError([f"{what} is not valid JSON: line {error.lineno}, column {error.colno}: {error.msg}{hint}."])
+    except RecursionError:
+        raise CampaignError([f"{what} is nested too deeply to read."])
+    except ValueError as error:
+        raise CampaignError([f"{what} is not valid JSON: {error}."])
+
+
 def load(path):
     """Reads a campaign file, inlining floor plans given as {"file": "..."} (relative to the campaign file)."""
-    with open(path, encoding="utf-8-sig") as handle:
-        job = json.load(handle)
+    job = read_json(path)
+    if not isinstance(job, dict):
+        raise CampaignError([f"The campaign file must be one JSON object ({{ ... }}), not {schema._describe(job)}."])
 
     base = os.path.dirname(os.path.abspath(path))
     plans = []
-    for i, plan in enumerate(job.get("floorPlans") or []):
+    given = job.get("floorPlans")
+    for i, plan in enumerate(given if isinstance(given, list) else []):
         if isinstance(plan, dict) and "file" in plan and "rooms" not in plan:
+            if not isinstance(plan["file"], str) or not plan["file"].strip():
+                raise CampaignError([f'floorPlans[{i}].file should be the path of a floor plan file, not {schema._describe(plan["file"])}.'])
             plan_path = os.path.join(base, plan["file"])
-            try:
-                with open(plan_path, encoding="utf-8-sig") as handle:
-                    loaded = json.load(handle)
-            except (OSError, ValueError) as error:
-                raise CampaignError([f"floorPlans[{i}]: could not read {plan_path}: {error}"])
+            loaded = read_json(plan_path, f"floorPlans[{i}]'s file")
+            if not isinstance(loaded, dict):
+                raise CampaignError([f"floorPlans[{i}]: {plan_path} must hold one floor plan object ({{ ... }})."])
             if plan.get("name"):
                 loaded["name"] = plan["name"]
             plans.append(loaded)
         else:
             plans.append(plan)
-    job["floorPlans"] = plans
+    if isinstance(given, list):
+        job["floorPlans"] = plans
 
     # Custom algorithms: "algorithmFiles" lists .cs files and folders (relative to the campaign file); each is inlined
     # into "algorithmSources" as {path, source}, path relative to the Algorithms folder. A folder keeps its name, so it
     # stays one multi-file algorithm project on the node, as it is on the desktop.
-    sources = list(job.get("algorithmSources") or [])
-    for i, entry in enumerate(job.pop("algorithmFiles", None) or []):
+    files = job.pop("algorithmFiles", None) or []
+    if not isinstance(files, list) or not all(isinstance(entry, str) for entry in files):
+        raise CampaignError(["algorithmFiles should be a list of .cs file or folder paths."])
+    sources = job.get("algorithmSources") or []
+    if not isinstance(sources, list):
+        return job  # the shape check reports it
+    sources = list(sources)
+    for i, entry in enumerate(files):
         target = os.path.join(base, str(entry))
         if os.path.isdir(target):
             top = os.path.basename(os.path.normpath(target))
@@ -322,6 +387,10 @@ def _validate_sources(job, errors):
             errors.append(f"{at}: only C# source files (.cs) can be carried in a job.")
         elif any(p.startswith(("_", ".")) for p in parts):
             errors.append(f"{at}: names starting with '_' or '.' are skipped by the loader, so this file would never be used.")
+        elif any(c in '<>"|?*' or ord(c) < 32 for c in path):
+            errors.append(f"{at}: the path has characters that can't be used in a file name.")
+        elif len(path) > MAX_ALGORITHM_PATH_LENGTH:
+            errors.append(f"{at}: the path is {len(path)} characters long; keep it to {MAX_ALGORITHM_PATH_LENGTH} or fewer.")
         key = "/".join(parts).lower()
         if key in seen:
             errors.append(f"{at}: the same path is given twice.")
@@ -360,6 +429,19 @@ def normalise(job):
     return job
 
 
+def _seed_errors(job):
+    """The sweep's seed range, checked on the job as written (before normalise), when the runs come from the sweep."""
+    sweep = job.get("sweep") or {}
+    if job.get("runs") or sweep.get("seeds"):
+        return []
+    count, start = sweep.get("seedCount", 1), sweep.get("seedStart", 1)
+    if count < 1:
+        return [f"sweep.seedCount = {count}: give at least 1 (or list the seeds in sweep.seeds)."]
+    if start + count - 1 > MAX_SEED:
+        return [f"sweep: seeds {start} to {start + count - 1} go past the largest seed, {MAX_SEED}."]
+    return []
+
+
 def _select(names, items, what, errors):
     if not names:
         return list(range(len(items)))
@@ -383,7 +465,7 @@ def expand_sweep(job):
     seeds = list(sweep.get("seeds") or [])
     if not seeds:
         start = int(sweep.get("seedStart", 1))
-        seeds = [start + s for s in range(max(1, int(sweep.get("seedCount", 1))))]
+        seeds = [start + s for s in range(max(1, int(sweep.get("seedCount", 1)))) if start + s <= MAX_SEED]
 
     runs = []
     for plan in plans:
@@ -454,9 +536,6 @@ def validate(job):
                 index = room.get("floorIndex", 0)
                 if not isinstance(index, int) or index < 0 or index >= len(floor_names):
                     errors.append(f'floorPlans[{i}] "{plan.get("name")}" room "{room.get("name")}": floorIndex {index} is out of range.')
-        for doorway in plan.get("doorways") or []:
-            if doorway and (doorway.get("roomA", -1) >= len(rooms) or doorway.get("roomB", -1) >= len(rooms)):
-                errors.append(f'floorPlans[{i}] "{plan.get("name")}": a doorway links a room index that doesn\'t exist.')
 
     config_names = []
     for i, config in enumerate(job.get("configurations") or []):
@@ -485,6 +564,8 @@ def validate(job):
             if name.lower() not in known_floors:
                 errors.append(f'{at}.floorEfforts: unknown floor "{name}".')
             _check(errors, f"{at}.floorEfforts[{name}]", effort.get("effort"), *EFFORT_RANGE)
+
+    errors.extend(floorplans.refusals(plans))
 
     _, sweep_errors = expand_sweep(job)
     errors.extend(sweep_errors)
@@ -542,8 +623,12 @@ def validate(job):
 
 
 def prepare(path, shard_count=None, campaign_id=None):
-    """load + normalise + validate. Raises CampaignError listing every problem."""
+    """load + shape check + normalise + validate. Raises CampaignError listing every problem."""
     job = load(path)
+    problems = schema.check(job)
+    if problems:
+        raise CampaignError(problems)
+    seed_problems = _seed_errors(job)
     if campaign_id:
         job["campaignId"] = campaign_id
     job = normalise(job)
@@ -551,7 +636,7 @@ def prepare(path, shard_count=None, campaign_id=None):
         job["execution"]["shardCount"] = int(shard_count)
     # Never send more nodes than runs: an empty node still costs a start-up.
     job["execution"]["shardCount"] = max(1, min(job["execution"]["shardCount"], len(job["runs"]) or 1))
-    errors = validate(job)
+    errors = seed_problems + validate(job)
     if errors:
         raise CampaignError(errors)
     # Record every run by catalog id, as the node will ("boustrophedon sweep" -> "BoustrophedonSweep"), so results and
@@ -560,6 +645,11 @@ def prepare(path, shard_count=None, campaign_id=None):
     for run in job["runs"]:
         run["algorithm"] = _parse_algorithm(run["algorithm"], plugins)
     return job
+
+
+def warnings(job):
+    """Things about a prepared job that will run but may not go as meant (see floorplans.warnings)."""
+    return floorplans.warnings(job)
 
 
 def shard_of(run_index, shard_count):

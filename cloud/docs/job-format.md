@@ -11,6 +11,51 @@ Units are always metric: metres, m/s, degrees/s, simulated seconds, battery work
 metric/imperial switch is display-only.) Any field you leave out takes the default below, which is the same
 as the GUI's default. The Unity build re-validates everything before it runs (SDD 4.8).
 
+## Strict reading
+
+The file is read strictly, by the simulator and by `vacuumctl validate` alike. Each of these refuses the job (exit 2)
+with a message naming the field, rather than quietly running on defaults:
+
+- a field that doesn't exist (`"configuraton"`, `"CampaignId"`): the message suggests the field you probably meant.
+  Field names are case-sensitive. **A field whose name starts with `_` is a note** and is allowed anywhere
+  (`"_comment": "baseline run"`), since JSON has no comments;
+- a value of the wrong type: text where a number belongs (`"20"`), a fraction where a whole number belongs
+  (`"lidarRayCount": 10.5`), anything but `true`/`false` for a switch (`"slam": "yes"`);
+- `null` where an object or list belongs, and `null` entries in a list (leave a field out to get its default; a text
+  field may be `null`);
+- a whole number outside its range, a furniture `kind` that doesn't exist, the same field twice in one object;
+- invalid JSON: comments, trailing commas, `NaN`/`Infinity`, more than 64 levels of nesting. The message gives the
+  line and column.
+
+Files may be UTF-8 (with or without a byte order mark) or UTF-16/UTF-32 with a byte order mark.
+
+## Floor plan checks
+
+Beyond the field checks, a floor plan that can't mean anything **refuses the job**:
+
+- a room with fewer than 3 corners, one whose corners are all on one line, or one whose outline crosses or touches
+  itself (repeated neighbouring corners are fine). Outlines of more than 5,000 corners aren't checked for crossings;
+- `wallThickness` under 0.01 m, a doorway `width` under 0.05 m, a furniture `size` side under 0.1 m (the app's
+  minimums: before this check they were silently raised to them);
+- a doorway whose `roomA`/`roomB` is not -1 or the index of a room;
+- any point (room corner, doorway, wall stroke, furniture, `robotSpawn`) more than 10,000 m from 0,0, where the
+  simulator can't place things precisely; a rotation beyond ±100,000 degrees.
+
+A plan that will run but probably not as you meant **runs with a warning**. The warning is logged, listed in
+`results.json` → `warnings`, and copied into every affected run's `warnings`:
+
+- two rooms that overlap; a room smaller than the vacuum; a wall stroke with no length;
+- the vacuum starting inside or against blocking furniture, or inside a wall (per run);
+- size: more than 40 million grid cells (the plan's bounding box divided by the configuration's `cellSizeMeters`
+  squared - a 2 km room, or a 500 m room at fine cells, runs out of memory), more than 2,000 corners in a room, or
+  more than 100 rooms. As a guide, measured on a desktop PC: a run needs about 50 bytes per grid cell (10 million
+  cells about 1 GB, 40 million about 2 GB, 80 million about 3.8 GB) and its speed falls in step (20 simulated seconds
+  took 70 s of real time at 40 million cells); a plan of 500 small rooms took 8 minutes to set up one run, and that
+  setup time isn't covered by `maxRealSecondsPerRun`.
+
+`vacuumctl validate` prints the size and small-room warnings too. Furniture that overlaps a wall still fails only the
+runs of that plan (the failure names the furniture), so the rest of the batch goes ahead.
+
 ## Top level
 
 | Field | Default | Meaning |
@@ -24,7 +69,7 @@ as the GUI's default. The Unity build re-validates everything before it runs (SD
 | `configurations` | one default | Named vacuum + battery + simulation settings. |
 | `algorithmFiles` | | Custom algorithms to carry to the nodes: `.cs` files and folders, relative to the campaign file. `vacuumctl` inlines them into `algorithmSources`. See "Custom algorithms" below. |
 | `algorithmSources` | | `[{ "path": "MyAlgo.cs", "source": "..." }]` - what `algorithmFiles` becomes. You can also write it by hand. |
-| `sweep` | | The parameter sweep that generates `runs`. |
+| `sweep` | | The parameter sweep that generates `runs`. `seedCount` must be at least 1 (unless `seeds` lists them), and the seeds may not go past 2,147,483,647. |
 | `runs` | from sweep | Explicit list of runs. `vacuumctl` always fills this in. |
 | `execution` | | How the nodes carry it out. |
 
@@ -159,7 +204,20 @@ See `examples/slam-custom.example.json` and `examples/algorithms/LongStraights.c
 ```
 
 `-configPath` without `-batchmode -nographics` is refused (SDD 2.1). `-shardIndex` falls back to
-`AWS_BATCH_JOB_ARRAY_INDEX`, `-shardCount` to `VACUUM_SHARD_COUNT`, then `execution.shardCount`.
+`AWS_BATCH_JOB_ARRAY_INDEX`, `-shardCount` to `VACUUM_SHARD_COUNT`, then `execution.shardCount`. A flag with a missing
+or unusable value (`-shardIndex abc`, `-shardIndex -3`, `-shardCount 0`, `-configPath` with no path) refuses the job
+rather than being ignored.
+
+**Output folder.** An `-outputPath` that is a file, on a drive that doesn't exist, or not a valid path refuses the job
+(exit 2, nothing written). While a job runs it holds `.headless.lock` in its output folder, and a second job given the
+same folder is refused. A refused job never overwrites a `results.json` that holds real runs.
+
+**Resume.** Without `-noResume`, a node picks up the runs already in its output folder's `results.json` (a retried
+cloud node, an interrupted local run). `results.json` records a fingerprint of everything that decides the results:
+floor types, floor plans, configurations, runs, carried algorithms and `maxRealSecondsPerRun`. If the folder holds
+results of another campaign, another shard, or an edited version of this job, the job is **refused** and the folder
+left as it is: run again with `-noResume` to replace those results, or choose another folder. Renaming the campaign
+doesn't count as an edit. Recorded runs that aren't part of this shard are dropped and run again.
 
 Exit codes: `0` all runs succeeded · `10` finished, some runs failed (see results) · `2` job rejected · `1` crashed.
 
