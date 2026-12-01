@@ -192,6 +192,7 @@ namespace RobotVacuum.Sim
             // Marks cells under blocking furniture as non-cleanable (see ExternalModelGrid.cs).
             Grid.PopulateFromLevelObject();
             cellRateMultiplier = new float[Grid.Rows * Grid.Cols];
+            cellRoom = null;
             lastVisitStep = new int[Grid.Rows * Grid.Cols];
             stepIndex = 0;
             RevisitCount = 0;
@@ -320,6 +321,41 @@ namespace RobotVacuum.Sim
 
             for (int i = 0; i < result.Length; i++) result[i] = counts[i] > 0 ? (float)(sums[i] / counts[i] * 100.0) : 0f;
             return result;
+        }
+
+        // Each grid cell's room index (-1 outside every room), worked out once per grid: rooms don't move mid-run.
+        int[] cellRoom;
+
+        /// <summary>
+        /// One room's live coverage, in percent (graded like the run's coverage), or -1 if the room has no floor that
+        /// counts. Cheap enough to call several times a second, e.g. for a hover read-out: the room of each cell is
+        /// looked up once, and furniture changes are picked up because only counted cells are summed.
+        /// </summary>
+        public float CoverageOfRoom(int room)
+        {
+            if (Grid == null || level == null || room < 0) return -1f;
+
+            if (cellRoom == null || cellRoom.Length != Grid.Rows * Grid.Cols)
+            {
+                cellRoom = new int[Grid.Rows * Grid.Cols];
+                for (int row = 0; row < Grid.Rows; row++)
+                    for (int col = 0; col < Grid.Cols; col++)
+                    {
+                        Vector2 world = Grid.GridIndexToWorldCenter(row, col);
+                        cellRoom[row * Grid.Cols + col] = level.RoomIndexAt(levelRenderer != null ? levelRenderer.WorldToLevel(world) : world);
+                    }
+            }
+
+            double sum = 0;
+            int count = 0;
+            for (int row = 0; row < Grid.Rows; row++)
+                for (int col = 0; col < Grid.Cols; col++)
+                {
+                    if (cellRoom[row * Grid.Cols + col] != room || !Grid.GetCell(row, col).CountsTowardCoverage) continue;
+                    sum += Grid.CleanFractionOf(row, col);
+                    count++;
+                }
+            return count > 0 ? (float)(sum / count * 100.0) : -1f;
         }
 
         float RateMultiplierAt(int row, int col, Vector2 worldCenter)
