@@ -71,6 +71,10 @@ namespace RobotVacuum.LevelEditor
 
                 if (data.vacuum == null || data.vacuum.driveSpeed <= 0f) data.vacuum = VacuumSettings.Defaults();
                 data.runSettings ??= new RunSettings();
+                float overCoverageScalar = data.runSettings.overCoverageTargetScalar;
+                if (float.IsNaN(overCoverageScalar) || overCoverageScalar == 0f)
+                    overCoverageScalar = HeatmapDefaults.OverCoverageTargetScalar;
+                data.runSettings.overCoverageTargetScalar = AdvancedSettings.OverCoverageTargetScalar.Clamp(overCoverageScalar);
                 if (AlgorithmCatalog.Find(data.runSettings.algorithmId) == null)
                     data.runSettings.algorithmId = AlgorithmCatalog.Entries[0].Id;
                 data.cellSize = data.cellSize > 0f ? Mathf.Clamp(data.cellSize, MinCellSize, MaxCellSize) : SimDefaults.CellSizeMeters;

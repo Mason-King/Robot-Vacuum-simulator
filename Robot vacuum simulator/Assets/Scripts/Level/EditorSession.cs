@@ -788,6 +788,22 @@ namespace RobotVacuum.LevelEditor
                 rotation = Mathf.Repeat(rotation, 360f),
                 blocksVacuum = Obstacle.DefaultBlocks(kind),
             };
+            if (kind == ObstacleKind.Counter &&
+                TryFitCounterToWall(obstacle, out Vector2 counterCenter, out float counterRotation))
+            {
+                obstacle.center = counterCenter;
+                obstacle.rotation = counterRotation;
+            }
+            if (kind == ObstacleKind.Stairs)
+                SnapStairsToWall(obstacle, obstacle.center, obstacle.center, out obstacle.center, out obstacle.rotation);
+            else
+                obstacle.center = SnapObstacleToWall(obstacle, obstacle.center, obstacle.size, obstacle.rotation, obstacle.center);
+            if (OverlapsWall(obstacle))
+            {
+                Notice?.Invoke("Furniture can't overlap a wall.");
+                return;
+            }
+
             Edit($"Add {Obstacle.DefaultName(kind)}", () =>
             {
                 Level.Obstacles.Add(obstacle);
@@ -840,6 +856,20 @@ namespace RobotVacuum.LevelEditor
             var copy = source.Clone();
             copy.name = source.name + " copy";
             copy.center += new Vector2(source.Bounds.width + 0.2f, 0f);
+            if (copy.kind == ObstacleKind.Stairs)
+            {
+                SnapStairsToWall(copy, copy.center, copy.center, out Vector2 center, out float rotation);
+                copy.center = center;
+                copy.rotation = rotation;
+            }
+            else
+                copy.center = SnapObstacleToWall(copy, copy.center, copy.size, copy.rotation, copy.center);
+            if (OverlapsWall(copy))
+            {
+                Notice?.Invoke("Furniture can't overlap a wall.");
+                return;
+            }
+
             Edit($"Duplicate {source.name}", () =>
             {
                 Level.Obstacles.Add(copy);
@@ -896,8 +926,26 @@ namespace RobotVacuum.LevelEditor
             var obstacle = GetObstacle(index);
             if (obstacle == null) return;
 
-            if (obstacle.center == center) return;
+            float rotation = obstacle.rotation;
+            if (obstacle.kind == ObstacleKind.Counter)
+            {
+                var candidate = obstacle.Clone();
+                candidate.center = center;
+                if (TryFitCounterToWall(candidate, out Vector2 fittedCenter, out float fittedRotation))
+                {
+                    center = fittedCenter;
+                    rotation = fittedRotation;
+                }
+            }
+
+            if (obstacle.kind == ObstacleKind.Stairs)
+                SnapStairsToWall(obstacle, center, obstacle.center, out center, out rotation);
+            else
+                center = SnapObstacleToWall(obstacle, center, obstacle.size, rotation, obstacle.center);
+            if (obstacle.center == center && Mathf.Approximately(obstacle.rotation, rotation)) return;
+            if (OverlapsWall(obstacle, center, obstacle.size, rotation)) return;
             obstacle.center = center;
+            obstacle.rotation = rotation;
             NotifyLiveChange();
         }
 
@@ -907,6 +955,15 @@ namespace RobotVacuum.LevelEditor
             if (obstacle == null) return;
 
             size = Vector2.Max(size, Vector2.one * Obstacle.MinSize);
+            Vector2 center = obstacle.center;
+            float rotation = obstacle.rotation;
+            if (obstacle.kind == ObstacleKind.Stairs)
+            {
+                SnapStairsToWall(obstacle, center, center, out center, out rotation, size, rotation);
+            }
+            if (OverlapsWall(obstacle, center, size, rotation)) return;
+            obstacle.center = center;
+            obstacle.rotation = rotation;
             obstacle.size = size;
             NotifyLiveChange();
         }
@@ -917,6 +974,13 @@ namespace RobotVacuum.LevelEditor
             if (obstacle == null) return;
 
             float rotation = Mathf.Repeat(degrees, 360f);
+            Vector2 center = obstacle.center;
+            if (obstacle.kind == ObstacleKind.Stairs)
+            {
+                SnapStairsToWall(obstacle, center, center, out center, out rotation, obstacle.size, rotation);
+            }
+            if (OverlapsWall(obstacle, center, obstacle.size, rotation)) return;
+            obstacle.center = center;
             obstacle.rotation = rotation;
             NotifyLiveChange();
         }
@@ -928,9 +992,253 @@ namespace RobotVacuum.LevelEditor
             if (obstacle == null) return;
 
             size = Vector2.Max(size, Vector2.one * Obstacle.MinSize);
+            float rotation = obstacle.rotation;
+            if (obstacle.kind == ObstacleKind.Stairs)
+            {
+                SnapStairsToWall(obstacle, center, obstacle.center, out center, out rotation, size, obstacle.rotation);
+            }
+            if (OverlapsWall(obstacle, center, size, rotation)) return;
             obstacle.center = center;
+            obstacle.rotation = rotation;
             obstacle.size = size;
             NotifyLiveChange();
+        }
+
+        bool OverlapsWall(Obstacle obstacle) =>
+            obstacle != null && OverlapsWall(obstacle, obstacle.center, obstacle.size, obstacle.rotation);
+
+        bool OverlapsWall(Obstacle obstacle, Vector2 center, Vector2 size, float rotation)
+        {
+            if (obstacle == null) return false;
+            var candidate = obstacle.Clone();
+            candidate.center = center;
+            candidate.size = size;
+            candidate.rotation = rotation;
+            return LevelGeometry.FootprintOverlapsWall(Level, candidate.Corners());
+        }
+
+        // Grid snapping can skip the exact wall-contact position, so pull a nearby parallel edge onto the wall face.
+        Vector2 SnapObstacleToWall(
+            Obstacle obstacle, Vector2 center, Vector2 size, float rotation, Vector2 preferredCenter)
+        {
+            if (obstacle == null) return center;
+
+            var candidate = obstacle.Clone();
+            candidate.center = center;
+            candidate.size = size;
+            candidate.rotation = rotation;
+            var corners = candidate.Corners();
+            float snapDistance = snapEnabled && snapToGrid
+                ? Mathf.Min(snapIncrement * 0.5f + 1e-4f, 0.25f)
+                : 0.03f;
+            float wallHalfThickness = Level.WallThickness * 0.5f;
+            float bestDistance = float.PositiveInfinity;
+            Vector2 bestCenter = center;
+
+            foreach (var wall in LevelGeometry.CollectWallSegments(Level))
+            {
+                Vector2 wallVector = wall.b - wall.a;
+                float wallLength = wallVector.magnitude;
+                if (wallLength < 1e-4f) continue;
+
+                Vector2 wallDirection = wallVector / wallLength;
+                Vector2 wallNormal = new Vector2(-wallDirection.y, wallDirection.x);
+                float centerSide = Vector2.Dot(center - wall.a, wallNormal);
+                if (Mathf.Abs(centerSide) < 1e-4f)
+                    centerSide = Vector2.Dot(preferredCenter - wall.a, wallNormal);
+                if (Mathf.Abs(centerSide) < 1e-4f) continue;
+                float side = Mathf.Sign(centerSide);
+                float nearestEdgeDistance = float.PositiveInfinity;
+                float nearestCorrection = 0f;
+
+                for (int i = 0; i < corners.Count; i++)
+                {
+                    Vector2 edgeStart = corners[i];
+                    Vector2 edgeEnd = corners[(i + 1) % corners.Count];
+                    Vector2 edgeVector = edgeEnd - edgeStart;
+                    float edgeLength = edgeVector.magnitude;
+                    if (edgeLength < 1e-4f ||
+                        Mathf.Abs(Vector2.Dot(edgeVector / edgeLength, wallDirection)) < 0.995f)
+                        continue;
+
+                    float startAlongWall = Vector2.Dot(edgeStart - wall.a, wallDirection);
+                    float endAlongWall = Vector2.Dot(edgeEnd - wall.a, wallDirection);
+                    float overlap = Mathf.Min(Mathf.Max(startAlongWall, endAlongWall), wallLength) -
+                        Mathf.Max(Mathf.Min(startAlongWall, endAlongWall), 0f);
+                    if (overlap < 0.05f) continue;
+
+                    float edgeDistance = side * (
+                        Vector2.Dot(edgeStart - wall.a, wallNormal) +
+                        Vector2.Dot(edgeEnd - wall.a, wallNormal)) * 0.5f;
+                    if (edgeDistance >= nearestEdgeDistance) continue;
+
+                    nearestEdgeDistance = edgeDistance;
+                    nearestCorrection = wallHalfThickness - edgeDistance;
+                }
+
+                float distance = Mathf.Abs(nearestCorrection);
+                if (nearestEdgeDistance == float.PositiveInfinity ||
+                    distance > snapDistance || distance >= bestDistance)
+                    continue;
+
+                bestDistance = distance;
+                bestCenter = center + wallNormal * (side * nearestCorrection);
+            }
+
+            return bestCenter;
+        }
+
+        bool TryFitCounterToWall(Obstacle counter, out Vector2 center, out float rotation)
+        {
+            center = counter.center;
+            rotation = counter.rotation;
+
+            float baseSnapDistance = snapEnabled && snapToGrid
+                ? Mathf.Min(snapIncrement * 0.5f + 1e-4f, 0.25f)
+                : 0.03f;
+            float wallHalfThickness = Level.WallThickness * 0.5f;
+            float bestDistance = float.PositiveInfinity;
+            bool fitted = false;
+
+            foreach (var wall in LevelGeometry.CollectWallSegments(Level))
+            {
+                Vector2 wallVector = wall.b - wall.a;
+                float wallLength = wallVector.magnitude;
+                if (wallLength < 1e-4f) continue;
+
+                Vector2 wallDirection = wallVector / wallLength;
+                Vector2 wallNormal = new Vector2(-wallDirection.y, wallDirection.x);
+                Vector2 offset = counter.center - wall.a;
+                float alongWall = Vector2.Dot(offset, wallDirection);
+                float centerSide = Vector2.Dot(offset, wallNormal);
+
+                float nextRotation = counter.rotation;
+                float depth;
+                if (counter.size.x >= counter.size.y)
+                {
+                    nextRotation = counter.rotation + Mathf.DeltaAngle(counter.rotation,
+                        Mathf.Atan2(wallDirection.y, wallDirection.x) * Mathf.Rad2Deg);
+                    depth = counter.size.y;
+                }
+                else
+                {
+                    nextRotation = counter.rotation + Mathf.DeltaAngle(counter.rotation,
+                        Mathf.Atan2(wallDirection.y, wallDirection.x) * Mathf.Rad2Deg - 90f);
+                    depth = counter.size.x;
+                }
+
+                float halfLength = Mathf.Max(counter.size.x, counter.size.y) * 0.5f;
+                if (alongWall < -halfLength || alongWall > wallLength + halfLength) continue;
+
+                float side;
+                if (Mathf.Abs(centerSide) < 1e-4f)
+                {
+                    bool positiveSideHasFloor = Level.RoomIndexAt(counter.center + wallNormal * 0.1f) >= 0;
+                    bool negativeSideHasFloor = Level.RoomIndexAt(counter.center - wallNormal * 0.1f) >= 0;
+                    side = positiveSideHasFloor != negativeSideHasFloor
+                        ? (positiveSideHasFloor ? 1f : -1f)
+                        : -1f;
+                }
+                else
+                {
+                    side = Mathf.Sign(centerSide);
+                }
+
+                float targetOffset = wallHalfThickness + depth * 0.5f;
+                float distance = Mathf.Abs(Mathf.Abs(centerSide) - targetOffset);
+                bool startsOnWallCenterline = Mathf.Abs(centerSide) < 1e-4f;
+                if ((!startsOnWallCenterline && distance > baseSnapDistance) || distance >= bestDistance)
+                    continue;
+
+                Vector2 nextCenter = wall.a + wallDirection * alongWall + wallNormal * (side * targetOffset);
+                var candidate = counter.Clone();
+                candidate.center = nextCenter;
+                candidate.rotation = nextRotation;
+                if (LevelGeometry.FootprintOverlapsWall(Level, candidate.Corners())) continue;
+
+                bestDistance = distance;
+                center = nextCenter;
+                rotation = nextRotation;
+                fitted = true;
+            }
+
+            return fitted;
+        }
+
+        void SnapStairsToWall(
+            Obstacle stairs, Vector2 center, Vector2 preferredCenter, out Vector2 snappedCenter,
+            out float snappedRotation, Vector2? size = null, float? rotation = null)
+        {
+            snappedCenter = center;
+            snappedRotation = rotation ?? stairs.rotation;
+            var candidate = stairs.Clone();
+            candidate.center = center;
+            if (size.HasValue) candidate.size = size.Value;
+            candidate.rotation = snappedRotation;
+            float wallHalfThickness = Level.WallThickness * 0.5f;
+            const float wallClearance = 0.01f;
+            const float snapDistance = 1f;
+            float bestDistance = float.PositiveInfinity;
+
+            foreach (var wall in LevelGeometry.CollectWallSegments(Level))
+            {
+                Vector2 wallVector = wall.b - wall.a;
+                float wallLength = wallVector.magnitude;
+                if (wallLength < 1e-4f) continue;
+
+                Vector2 wallDirection = wallVector / wallLength;
+                Vector2 wallNormal = new Vector2(-wallDirection.y, wallDirection.x);
+                float centerSide = Vector2.Dot(center - wall.a, wallNormal);
+                if (Mathf.Abs(centerSide) < 1e-4f)
+                    centerSide = Vector2.Dot(preferredCenter - wall.a, wallNormal);
+                if (Mathf.Abs(centerSide) < 1e-4f)
+                {
+                    bool positiveHasFloor = Level.RoomIndexAt(center + wallNormal * 0.1f) >= 0;
+                    bool negativeHasFloor = Level.RoomIndexAt(center - wallNormal * 0.1f) >= 0;
+                    centerSide = positiveHasFloor != negativeHasFloor
+                        ? (positiveHasFloor ? 1f : -1f)
+                        : -1f;
+                }
+
+                float side = Mathf.Sign(centerSide);
+                float wallAngle = Mathf.Atan2(wallDirection.y, wallDirection.x) * Mathf.Rad2Deg;
+                float stairAngle = candidate.size.x >= candidate.size.y ? wallAngle : wallAngle - 90f;
+                candidate.rotation = Mathf.Repeat(stairAngle, 360f);
+                candidate.center = center;
+                var corners = candidate.Corners();
+                float nearestEdgeDistance = float.PositiveInfinity;
+
+                for (int i = 0; i < corners.Count; i++)
+                {
+                    Vector2 edgeStart = corners[i];
+                    Vector2 edgeEnd = corners[(i + 1) % corners.Count];
+                    Vector2 edgeVector = edgeEnd - edgeStart;
+                    float edgeLength = edgeVector.magnitude;
+                    if (edgeLength < 1e-4f ||
+                        Mathf.Abs(Vector2.Dot(edgeVector / edgeLength, wallDirection)) < 0.995f)
+                        continue;
+
+                    float startAlongWall = Vector2.Dot(edgeStart - wall.a, wallDirection);
+                    float endAlongWall = Vector2.Dot(edgeEnd - wall.a, wallDirection);
+                    float overlap = Mathf.Min(Mathf.Max(startAlongWall, endAlongWall), wallLength) -
+                        Mathf.Max(Mathf.Min(startAlongWall, endAlongWall), 0f);
+                    if (overlap < 0.05f) continue;
+
+                    float edgeDistance = side * (
+                        Vector2.Dot(edgeStart - wall.a, wallNormal) +
+                        Vector2.Dot(edgeEnd - wall.a, wallNormal)) * 0.5f;
+                    nearestEdgeDistance = Mathf.Min(nearestEdgeDistance, edgeDistance);
+                }
+
+                if (nearestEdgeDistance == float.PositiveInfinity) continue;
+                float correction = wallHalfThickness + wallClearance - nearestEdgeDistance;
+                float distance = Mathf.Abs(correction);
+                if (distance > snapDistance || distance >= bestDistance) continue;
+
+                bestDistance = distance;
+                snappedCenter = center + wallNormal * (side * correction);
+                snappedRotation = candidate.rotation;
+            }
         }
 
         public int FindObstacle(Vector2 point) => Level.ObstacleIndexAt(point);

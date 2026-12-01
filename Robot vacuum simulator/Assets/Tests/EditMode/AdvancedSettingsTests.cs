@@ -58,6 +58,7 @@ namespace RobotVacuum.Tests
             Assert.AreEqual(GlobalSlamConstants.MaxSearchDistanceMeters, AdvancedSettings.LoopSearchDistance.Default);
             Assert.AreEqual(GlobalSlamConstants.MinScore, AdvancedSettings.LoopMinScore.Default);
             Assert.AreEqual(HeatmapDefaults.TargetMaxClean, AdvancedSettings.TargetMaxClean.Default);
+            Assert.AreEqual(2f, AdvancedSettings.OverCoverageTargetScalar.Default);
             Assert.AreEqual(HeatmapDefaults.BaseVacuumPower, AdvancedSettings.VacuumPower.Default);
         }
 
@@ -145,6 +146,16 @@ namespace RobotVacuum.Tests
             resolved = settings.Resolved();
             Assert.AreEqual(RunSettings.MaxTargetMaxClean, resolved.targetMaxClean);
             Assert.AreEqual(RunSettings.MaxVacuumPower, resolved.vacuumPower);
+        }
+
+        [Test]
+        public void Resolved_OvercoverageScalarDefaultsAndClampsToAtLeastOne()
+        {
+            Assert.AreEqual(2f, new RunSettings { randomSeed = false }.Resolved().overCoverageTargetScalar);
+            Assert.AreEqual(1f, new RunSettings { randomSeed = false, overCoverageTargetScalar = -4f }.Resolved().overCoverageTargetScalar);
+            Assert.AreEqual(1f, new RunSettings { randomSeed = false, overCoverageTargetScalar = 0.5f }.Resolved().overCoverageTargetScalar);
+            Assert.AreEqual(2000f, new RunSettings { randomSeed = false, overCoverageTargetScalar = 2000f }.Resolved().overCoverageTargetScalar);
+            Assert.AreEqual(float.MaxValue, new RunSettings { randomSeed = false, overCoverageTargetScalar = float.PositiveInfinity }.Resolved().overCoverageTargetScalar);
         }
 
         [Test]

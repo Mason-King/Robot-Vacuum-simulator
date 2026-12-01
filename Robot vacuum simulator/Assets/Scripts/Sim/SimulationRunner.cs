@@ -40,6 +40,9 @@ namespace RobotVacuum.Sim
             /// <summary>Which view the on-screen heatmap starts in. Can be changed during the run.</summary>
             public HeatmapMode heatmapMode;
 
+            /// <summary>Top of the cleanliness heatmap range, as a multiple of target cleanliness.</summary>
+            public float overCoverageTargetScalar;
+
             /// <summary>Grid cell edge length in metres. Zero or less means <see cref="SimDefaults.CellSizeMeters"/>.</summary>
             public float cellSizeMeters;
 
@@ -63,6 +66,7 @@ namespace RobotVacuum.Sim
                 seed = settings.seed,
                 targetMaxClean = settings.targetMaxClean,
                 heatmapMode = settings.heatmapMode,
+                overCoverageTargetScalar = settings.overCoverageTargetScalar,
                 cellSizeMeters = settings.cellSizeMeters,
                 vacuumPower = settings.vacuumPower,
                 controller = ControllerSettings.From(settings),
@@ -173,6 +177,7 @@ namespace RobotVacuum.Sim
                 heatmap.transform.SetParent(root.transform, false);
                 heatmapRenderer = heatmap.AddComponent<CoverageHeatmapRenderer>();
                 heatmapRenderer.Mode = options.heatmapMode;
+                heatmapRenderer.OverCoverageTargetScalar = options.overCoverageTargetScalar;
             }
 
             BeliefOverlay beliefOverlay = null;

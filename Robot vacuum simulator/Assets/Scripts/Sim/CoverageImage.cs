@@ -29,7 +29,7 @@ namespace RobotVacuum.Sim
         public static readonly Color32 Outside = new Color32(0, 0, 0, 0);
 
         /// <summary>A new image of <paramref name="data"/>, or null if there is nothing valid to draw.</summary>
-        public static Texture2D Create(ExternalModelData data, HeatmapMode mode)
+        public static Texture2D Create(ExternalModelData data, HeatmapMode mode, float overCoverageTargetScalar = 0f)
         {
             if (data == null || !data.IsValid) return null;
 
@@ -41,7 +41,7 @@ namespace RobotVacuum.Sim
                 hideFlags = HideFlags.HideAndDontSave,
             };
 
-            Repaint(texture, data, mode);
+            Repaint(texture, data, mode, overCoverageTargetScalar);
             return texture;
         }
 
@@ -49,7 +49,8 @@ namespace RobotVacuum.Sim
         /// Refreshes an image in place, e.g. to preview a run still going. False when the texture no longer
         /// matches the data, so the caller knows to build a new one.
         /// </summary>
-        public static bool Repaint(Texture2D texture, ExternalModelData data, HeatmapMode mode)
+        public static bool Repaint(Texture2D texture, ExternalModelData data, HeatmapMode mode,
+            float overCoverageTargetScalar = 0f)
         {
             if (texture == null || data == null || !data.IsValid) return false;
 
@@ -57,7 +58,7 @@ namespace RobotVacuum.Sim
             int height = Height(data);
             if (texture.width != width || texture.height != height) return false;
 
-            var palette = HeatmapColors.Palette(mode);
+            var palette = HeatmapColors.Palette(mode, overCoverageTargetScalar);
             int step = Step(data);
             var pixels = new Color32[width * height];
 
@@ -80,7 +81,8 @@ namespace RobotVacuum.Sim
                     }
                     else
                     {
-                        float t = HeatmapColors.Normalize(mode, data.dwellSeconds[cellIndex], data.cleanliness[cellIndex], data.targetMaxClean);
+                        float t = HeatmapColors.Normalize(mode, data.dwellSeconds[cellIndex], data.cleanliness[cellIndex],
+                            data.targetMaxClean, overCoverageTargetScalar);
                         int index = HeatmapColors.PaletteIndex(t);
 
                         // Palette entry 0 is clear for the overlay; here it is bare floor.
@@ -105,8 +107,9 @@ namespace RobotVacuum.Sim
         }
 
         /// <summary>A new image of a live grid, copying it first. Prefer the data overload when you already have one.</summary>
-        public static Texture2D Create(ExternalModelGrid grid, HeatmapMode mode = HeatmapMode.FloorCleanliness) =>
-            grid == null ? null : Create(grid.ToData(), mode);
+        public static Texture2D Create(ExternalModelGrid grid, HeatmapMode mode = HeatmapMode.FloorCleanliness,
+            float overCoverageTargetScalar = 0f) =>
+            grid == null ? null : Create(grid.ToData(), mode, overCoverageTargetScalar);
 
         static int Step(ExternalModelData data) =>
             Mathf.Max(1, Mathf.CeilToInt(Mathf.Max(data.rows, data.cols) / (float)MaxSize));
