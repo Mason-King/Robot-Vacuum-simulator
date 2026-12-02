@@ -1,13 +1,14 @@
 using UnityEditor;
 using UnityEditor.Build;
+using UnityEditor.EngineDiagnostics;
 using UnityEngine;
 
 namespace RobotVacuum.EditorTools
 {
     /// <summary>
     /// Keeps the Windows client's player settings at "VACSim, with its icon, opening in a resizable window with no Unity
-    /// splash screen", whoever builds it and however (the
-    /// Robot Vacuum > Build > Windows menu, Build Profiles, or CI). Applied when the editor loads and before every
+    /// splash screen, sending nothing to Unity" (it must start and run on a PC with no network), whoever builds it and
+    /// however (the Robot Vacuum > Build > Windows menu, Build Profiles, or CI). Applied when the editor loads and before every
     /// Windows build; see also Scripts/Display/AppWindow.cs, which handles a PC that remembers full screen.
     /// </summary>
     [InitializeOnLoad]
@@ -38,11 +39,31 @@ namespace RobotVacuum.EditorTools
             if (PlayerSettings.SplashScreen.showUnityLogo) { PlayerSettings.SplashScreen.showUnityLogo = false; changed = true; }
             if (PlayerSettings.productName != ProductName) { PlayerSettings.productName = ProductName; changed = true; }
             changed |= ApplyIcon();
+            changed |= ApplyNothingSent();
             if (changed)
             {
                 AssetDatabase.SaveAssets();
                 Debug.Log($"[WindowDefaults] Player settings set to {ProductName} with its icon, in a resizable {Width}x{Height} window with no splash screen.");
             }
+        }
+
+        /// <summary>
+        /// Nothing goes to Unity's servers: no hardware statistics and no engine diagnostics (Unity Analytics, crash
+        /// reporting and the other cloud services are off in UnityConnectSettings). The app works the same offline.
+        /// </summary>
+        static bool ApplyNothingSent()
+        {
+            bool changed = false;
+            if (EngineDiagnosticsSettings.enabled) { EngineDiagnosticsSettings.enabled = false; changed = true; }
+            var settings = new SerializedObject(Unsupported.GetSerializedAssetInterfaceSingleton("PlayerSettings"));
+            var hardwareStatistics = settings.FindProperty("submitAnalytics");
+            if (hardwareStatistics != null && hardwareStatistics.boolValue)
+            {
+                hardwareStatistics.boolValue = false;
+                settings.ApplyModifiedPropertiesWithoutUndo();
+                changed = true;
+            }
+            return changed;
         }
 
         /// <summary>The default icon (every platform and size) is <see cref="IconPath"/>, imported uncompressed so it stays sharp.</summary>
