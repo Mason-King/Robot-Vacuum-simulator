@@ -222,7 +222,7 @@ run and the statistics in the same columns, for checking by hand.
 | Test | How |
 |---|---|
 | AT-2.17-1 | In the GUI, run a floor plan **without cats** (see "Known limitation: runs with cats") with a fixed seed (Random Seed off). Export that floor plan and put it, with the same settings and seed, in a campaign; run it with `vacuumctl local`. Set `simulation.maxSimulatedSeconds` to `86400` to match the GUI's single-run cap. Then `python -m vacuumctl compare <GUI run folder> <headless run folder>` — compares `result.json`, `summary.json` and the SHA-256 of `external_model.json`. GUI run folders are in `%USERPROFILE%\AppData\LocalLow\DefaultCompany\VACSim\Runs`. |
-| AT-2.17-2 | 100 runs: `vacuumctl local` (prints wall-clock) vs the GUI's batch with drawing on. |
+| AT-2.17-2 | The same 100-run batch three ways: `vacuumctl local --processes 1` (prints wall-clock), the GUI's batch with headless on, and the GUI's batch with headless off (drawn). Headless runs unpaced: each frame counts a fixed amount of simulated time (`Time.captureDeltaTime`), sized to the frame budget, so frames follow one another as fast as the CPU runs them. A drawn batch is held to Unity's 100× time-scale cap. Same physics step and step order, so the results match run for run. Measured on the dev PC (Untitled floor plan, Random, seeds 1–100, 600 s limit): headless 140 s (`vacuumctl`) and 150 s (GUI) vs drawn 330 s, all 84.40% mean coverage. With `--processes 4` the same batch takes 48 s. |
 | AT-2.8-1 | A batch of 20+ seeds for one algorithm: in the app (Start simulation › batch, 20 seeds), or a campaign with `"sweep": {"algorithms": ["BoustrophedonSweep"], "seedStart": 1, "seedCount": 20}` run with `vacuumctl run`/`local` and imported. Analysis shows mean, variance, SD and 95% CI for coverage, time and battery. |
 | AT-2.8-2 | Analysis › the batch › **Export CSV** (or `campaign_runs.csv`). In Excel, for each measure: `=AVERAGE(...)`, `=VAR.S(...)`, and the CI half-width `=T.INV.2T(0.05, n-1)*SQRT(VAR.S(...)/n)`; they match the table. |
 | AT-2.18 | Import a cloud campaign: it is listed in Analysis as a batch, with the averaged heat map, mean coverage curve and statistics, the same view as a single run's results but marked *Cloud campaign*. |
@@ -265,30 +265,35 @@ Development builds.
 ```
 
 What is enforced:
+- **The plugin sandbox (first boundary).** Custom algorithms are carried to nodes as `.cs` source and compiled on
+  the node by the same compiler the desktop uses, which checks every type and member the code uses before anything
+  is loaded (`AlgorithmCompiler` › `AlgorithmSourceSandbox`). `System.IO`, `System.Net`, `Process`, `Environment`,
+  reflection and native code are refused with `RV0048`, so algorithm code can't open files, sockets or processes.
 - **No inbound access** to nodes (security group has no ingress rules).
-- **The simulator process holds no AWS credentials.** Custom algorithms (carried as `.cs`) can use `System.IO`,
-  `System.Net` and `System.Diagnostics.Process`: the plugin compiler limits what they can *reference* (no
-  UnityEngine, no simulator internals) but is not a sandbox. So the entrypoint alone talks to S3, starts Unity
-  with every `AWS_*`/`ECS_*` variable removed, and marks itself non-dumpable so Unity can't read its environment
-  or memory through `/proc`. The instance metadata service is blocked for containers (IMDSv2, hop limit 1).
+- **The simulator process holds no AWS credentials (second boundary).** In case code ever got past the sandbox,
+  the entrypoint alone talks to S3, starts Unity with every `AWS_*`/`ECS_*` variable removed, and marks itself
+  non-dumpable so Unity can't read its environment or memory through `/proc`. The instance metadata service is
+  blocked for containers (IMDSv2, hop limit 1).
 - **Least privilege:** the job role can only read/write `campaigns/<CampaignScope>/*`; `vacuumctl run` sets the
   scope to its own campaign (`vacuumctl up` on its own leaves it at `*`, any campaign).
 - **Validated before running** (C# `HeadlessJob.Validate` and `vacuumctl/campaign.py`); runs as **non-root**.
 
-- **Network:** with the **private network** option the nodes have no internet gateway, so custom algorithm code
-  has no route to the internet; the VPC endpoints carry only S3, ECR, ECS and CloudWatch Logs traffic.
+- **Network:** with the **private network** option the nodes have no internet gateway, so nothing on a node has
+  a route to the internet; the VPC endpoints carry only S3, ECR, ECS and CloudWatch Logs traffic.
 
-Known limits (disclose, C.4/C.5): with the default network (internet access), custom code can make **outbound
-internet connections**; choose the private network to prevent it. Even then it could reach AWS service endpoints
-(S3, ECR, ECS, Logs) but holds no credentials to use them. It can read the job file and write anything in its own
-shard's output, and could kill the entrypoint (same user), which fails that node attempt. It cannot reach AWS
-credentials, other campaigns' data or the instance role. With an existing VPC, your organisation's routing decides.
+Known limits (disclose, C.4/C.5): the sandbox checks what algorithm code can *reach*, not how it *behaves*. CPU
+and memory aren't capped; an algorithm that loops forever or crashes is stopped by the run guard and its run
+fails (2.11), and each node runs its shard in its own process. The container measures above are defence in depth:
+if code ever got past the sandbox, with the default network (internet access) it could make **outbound internet
+connections** (choose the private network to prevent it), read the job file, write in its own shard's output and
+kill the entrypoint (same user), which fails that node attempt. It still could not reach AWS credentials, other
+campaigns' data or the instance role. With an existing VPC, your organisation's routing decides.
 
-**AT-4.8 evidence:** `tests/test_security_and_logging.py` (credential variables stripped, entrypoint
-non-dumpable, IMDS hop limit, per-campaign S3 scope). Cloud check: run a campaign with a custom algorithm whose
-`Initialize` logs `Environment.GetEnvironmentVariable("AWS_CONTAINER_CREDENTIALS_RELATIVE_URI")` (empty),
-`File.Exists("/proc/1/environ")` with a read attempt (`UnauthorizedAccessException`), and an HTTP GET to
-`http://169.254.169.254/latest/meta-data/` (times out); the node log in CloudWatch shows all three.
+**AT-4.8 evidence:** the sandbox: `AlgorithmSandboxTests` (Unity EditMode), and by hand, put an algorithm that
+calls `System.IO.File.ReadAllText` or `new System.Net.WebClient()` in the Algorithms folder and press *Reimport
+algorithms*, or list it in a campaign's `algorithmFiles` and run `vacuumctl local`: it is refused with `RV0048`
+before any of its code runs (in a job, the job is rejected with exit code 2; see `docs/job-format.md`). The container layer: `tests/test_security_and_logging.py` (credential variables
+stripped, entrypoint non-dumpable, IMDS hop limit, per-campaign S3 scope).
 
 ## Determinism (SDD §10) — to check once
 

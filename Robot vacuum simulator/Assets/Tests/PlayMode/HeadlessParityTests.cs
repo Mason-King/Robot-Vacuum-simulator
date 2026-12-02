@@ -14,8 +14,8 @@ namespace RobotVacuum.Tests
 {
     /// <summary>
     /// Requirement 2.17 / AT-2.17-1 (and AT-2.2): the same floor plan, settings and seed run once headless and once
-    /// rendered must give identical result data. Each case runs headless at 100× (as the headless job and the GUI's
-    /// headless batch do), then rendered (meshes, heat map and camera on) at 100× (the GUI's drawn batch) and at 10×
+    /// rendered must give identical result data. Each case runs headless the way the headless job and the GUI's
+    /// headless batch do (unpaced: as fast as the machine steps, not tied to the wall clock), then rendered (meshes, heat map and camera on) at 100× (the GUI's drawn batch) and at 10×
     /// (a watched run), and compares the robot's pose at every physics step, the coverage figures and the battery.
     ///
     /// Known limitation, the cat case: a cat pressed against a wall has several contacts at once, and Box2D solves them
@@ -126,12 +126,14 @@ namespace RobotVacuum.Tests
             };
 
             var runs = new List<Outcome>();
-            foreach (var (headless, speed) in new[] { (true, 100f), (false, 100f), (false, 10f) })
+            foreach (var (headless, speed) in new[] { (true, 0f), (false, 100f), (false, 10f) })
             {
-                var outcome = new Outcome { label = (headless ? "headless " : "rendered ") + speed + "×" };
+                var outcome = new Outcome { label = headless ? "headless unpaced" : "rendered " + speed + "×" };
                 Assert.IsTrue(SimulationSession.TryStart(level, settings, headless, began =>
                     {
-                        SimulationSpeed.Apply(speed, baseMaximumDeltaTime);
+                        // Headless keeps the session's own speed setting, the one the job and the batch get.
+                        if (headless) Assert.IsTrue(SimulationSpeed.Unpaced, "a headless run plays unpaced");
+                        else SimulationSpeed.Apply(speed, baseMaximumDeltaTime);
                         outcome.recorder = CollisionRecorder.Attach(began);
                     }, out session, out string error), $"{outcome.label}: the run didn't start: {error}");
 

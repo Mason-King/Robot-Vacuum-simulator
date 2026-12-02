@@ -281,7 +281,7 @@ namespace RobotVacuum.LevelEditor
 
         void MeasureSpeed()
         {
-            float now = Time.unscaledTime;
+            float now = Time.realtimeSinceStartup; // real time: a headless trial's frames don't follow the wall clock
             if (measuredSince <= 0f || SimTime < measuredSimTime)
             {
                 measuredSince = now;
@@ -350,6 +350,7 @@ namespace RobotVacuum.LevelEditor
         {
             recorder?.Detach();
             CloseSession();
+            SimulationSpeed.StopUnpaced();
             Time.timeScale = savedTimeScale;
             if (savedMaximumDeltaTime > 0f) Time.maximumDeltaTime = savedMaximumDeltaTime;
             foreach (var behaviour in hidden)
