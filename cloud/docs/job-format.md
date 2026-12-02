@@ -256,4 +256,5 @@ its traceback. This is the dedicated network and infrastructure error log (SDD 8
 failed / missing run indices), one group per floor plan × configuration × algorithm with count, mean,
 sample variance, standard deviation and 95% confidence interval (Student's t) for each metric, and every
 individual run so the statistics can be recomputed by hand (AT-2.8-2). **`campaign_runs.csv`** has the same in spreadsheet form, in the same columns as the
-simulator's Analysis › Export CSV. The simulator shows the campaign with Analysis › Import results.
+simulator's Analysis › Export CSV. The simulator shows the campaign with Analysis › Import results, or opens
+straight into it with `RobotVacuum.exe -openResults <campaign folder>` (what vacuumctl offers when a batch finishes).

@@ -71,7 +71,7 @@ namespace RobotVacuum.Network
 
         /// <summary>Tests import into their own history instead of the app's.</summary>
         internal string historyPathForTests;
-        internal string dataRootForTests;
+        internal string batchFolderForTests;
 
         public static NetworkCampaign Current { get; private set; }
 
@@ -203,12 +203,12 @@ namespace RobotVacuum.Network
 
         /// <summary>Starts the batch thread. Tests call it directly, with their own folder and no runner (they call <see cref="MainThreadStep"/>).</summary>
         internal static NetworkCampaign StartInternal(HeadlessJob job, List<CampaignTarget> chosen, string root, string executable, int localSlots,
-                                                      bool withRunner, string historyPath = null, string dataRoot = null)
+                                                      bool withRunner, string historyPath = null, string batchFolder = null)
         {
             var campaign = new NetworkCampaign(job, chosen, executable, localSlots, root)
             {
                 historyPathForTests = historyPath,
-                dataRootForTests = dataRoot,
+                batchFolderForTests = batchFolder,
             };
             Current = campaign;
             if (withRunner) NetworkCampaignRunner.Ensure();
@@ -691,7 +691,7 @@ namespace RobotVacuum.Network
             {
                 try
                 {
-                    Imported = CampaignImport.Import(Folder, historyPathForTests, dataRootForTests);
+                    Imported = CampaignImport.Import(Folder, batchFolderForTests, historyPathForTests);
                     Log($"Imported {Imported.imported} run(s) into Analysis.");
                     phase = PhaseFinished;
                 }

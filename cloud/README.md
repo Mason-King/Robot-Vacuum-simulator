@@ -164,6 +164,14 @@ the statistics table, each algorithm's median-run heatmap, the configurations us
 (sortable) and the compute nodes. It is one self-contained file (light and dark mode) you can share or print.
 Add `--no-open` to skip opening it; rebuild one any time with `python -m vacuumctl report <results folder>`.
 
+**Open in the simulator.** When `run`, `fetch` or `local` finishes, vacuumctl asks
+`Open these results in the simulator? [Y/n]`. Yes starts the desktop app straight into **Analysis** with this campaign
+(see *Results in the simulator* below). `--open-app` opens it without asking, `--no-app` skips the question, and
+nothing is asked when vacuumctl isn't run from a terminal (scripts, CI). The app it opens is `--app <path>`, else
+`local`'s own `--exe`, else `$VACUUMCTL_APP`, else this repository's build at
+`Robot vacuum simulator/Builds/Windows/RobotVacuum.exe`. A Linux server build has no window, so it is never opened.
+To open an earlier campaign: `python -m vacuumctl open local-results/<campaignId>` (or `cloud-results/<campaignId>`).
+
 Step by step instead:
 
 ```
@@ -190,15 +198,18 @@ batches run in the app (2.14, 2.18, 4.6, C.13):
    `vacuumctl local` writes `local-results/<id>/`. `fetch` now also downloads each run's small files (summary,
    replay, CSVs; about 80 KB a run) so heat maps and replays work; `--all-files` adds `external_model.json` and the PNGs.
    Fetching again only downloads what's new.
-2. In the simulator: **Analysis › Import results**, then pick the campaign. It lists the campaigns in the cloud
-   folder's `cloud-results` and `local-results` (in the Unity Editor you can also browse to any folder).
+2. Say yes when vacuumctl asks to open the results in the simulator (or pass `--open-app`). It starts the app as
+   `RobotVacuum.exe -openResults <campaign folder>`, which imports the campaign and opens it in Analysis.
+   Or, with the app already open: **Analysis › Import results**, then pick the campaign. It lists the campaigns in the
+   cloud folder's `cloud-results` and `local-results` (in the Unity Editor you can also browse to any folder).
 
 Each campaign becomes **one batch per floor plan × configuration**, labelled *Cloud* or *Headless*, so statistics never
 pool different conditions. Run ids come from the campaign and run index, so importing again replaces the earlier
-import. The run files are copied into the app's own data folder (without `external_model.json`), so deleting a batch
-in Analysis never touches the downloaded campaign. Import reads local files only: the simulator never contacts AWS
+import. Nothing is copied: the app reads each run's files (heat map, replay) where vacuumctl wrote them, so keep the
+campaign folder while you want those. Deleting a batch in Analysis removes it from the app only and never touches the
+campaign folder, which can be imported again. Import reads local files only: the simulator never contacts AWS
 (1.1.1). A run whose files weren't downloaded is still imported from its numbers, so the statistics stay complete.
-The run history keeps the newest 2000 runs; a larger import drops the oldest (the import says so).
+Every run comes in, however large the campaign.
 
 **Statistics (2.8).** Every batch, in Analysis and in `report.html`, has a table with, per algorithm, the **mean,
 sample variance (n − 1), standard deviation and 95% confidence interval** (Student's t) of **coverage, time and

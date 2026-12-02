@@ -1,0 +1,19 @@
+{
+  "schemaVersion": 1,
+  "campaignName": "batch 10000",
+  "description": "10,000 runs: the app's five floor plans (Sample apartment and the four sample houses) x every built-in algorithm x 400 seeds, 30 simulated minutes each at most.",
+  "floorPlans": [
+    { "file": "floorplans/sample-apartment.json" },
+    { "file": "floorplans/ranch-house.json" },
+    { "file": "floorplans/craftsman-bungalow.json" },
+    { "file": "floorplans/modern-farmhouse.json" },
+    { "file": "floorplans/colonial-main-floor.json" }
+  ],
+  "configurations": [ { "name": "standard", "simulation": { "maxSimulatedSeconds": 1800 } } ],
+  "sweep": {
+    "algorithms": [ "RandomBounce", "BoustrophedonSweep", "BoustrophedonCrawl", "Sheep", "Mouse" ],
+    "seedStart": 1,
+    "seedCount": 400
+  },
+  "execution": { "shardCount": 8, "saveExternalModel": false }
+}

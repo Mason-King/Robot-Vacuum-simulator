@@ -1,6 +1,8 @@
 using System;
+using System.Collections;
 using System.Collections.Generic;
 using System.Linq;
+using System.Threading.Tasks;
 using RobotVacuum.Level;
 using RobotVacuum.Network;
 using RobotVacuum.Sim;
@@ -46,7 +48,50 @@ namespace RobotVacuum.LevelEditor
             else root.RegisterCallback<AttachToPanelEvent>(evt => HookKeyboard(evt.destinationPanel));
             NetworkCampaign.Ended += OnNetworkBatchEnded;
 
-            Show(SimLauncher.TakeStartPage());
+            string resultsFolder = ResultsLaunch.Take();
+            if (resultsFolder != null) OpenResults(resultsFolder);
+            else Show(SimLauncher.TakeStartPage());
+        }
+
+        /// <summary>
+        /// Launched with -openResults (vacuumctl offers it when a batch finishes): imports the campaign folder as
+        /// batches and opens the first in Analysis. A big campaign takes a while to read, so it is read off the main
+        /// thread behind a message.
+        /// </summary>
+        void OpenResults(string folder)
+        {
+            Show(StartPage.Home);
+            var file = CampaignImport.Read(folder, out string problem);
+            if (file == null)
+            {
+                overlay.Toast(problem, durationMs: 10000);
+                return;
+            }
+
+            string name = string.IsNullOrEmpty(file.campaignName) ? file.campaignId : file.campaignName;
+            overlay.ShowDialog("Opening results", $"Reading {file.runs.Count:N0} runs of \"{name}\" from {folder}. Large batches take a minute.", null);
+            StartCoroutine(WhenImported(CampaignImport.ImportInBackground(folder), name));
+        }
+
+        IEnumerator WhenImported(Task<CampaignImport.Result> import, string name)
+        {
+            while (!import.IsCompleted) yield return null;
+
+            if (import.IsFaulted || import.Result == null)
+            {
+                Show(StartPage.Home);
+                string reason = import.Exception?.GetBaseException().Message ?? "nothing came back";
+                overlay.Toast($"Couldn't open the results of \"{name}\": {reason}", durationMs: 10000);
+                yield break;
+            }
+
+            var result = import.Result;
+            if (result.FirstBatchId != null) SimLauncher.FocusRun(result.FirstBatchId);
+            Show(StartPage.Analysis);
+            string summary = $"{result.imported:N0} runs of \"{name}\" are in Analysis" +
+                             (result.batchIds.Count > 1 ? $", as {result.batchIds.Count} batches (one per floor plan and configuration)." : ".");
+            overlay.Toast(result.problems.Count > 0 ? $"{summary} {result.problems.Count} problem(s): {result.problems[0]}" : summary,
+                durationMs: result.problems.Count > 0 ? 10000 : 6000);
         }
 
         void Show(StartPage next)
