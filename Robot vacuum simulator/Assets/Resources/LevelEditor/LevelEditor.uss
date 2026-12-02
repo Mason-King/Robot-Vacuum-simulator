@@ -218,6 +218,39 @@
     flex-grow: 1;
 }
 
+.le-analysis__topbar {
+    height: auto;
+    min-height: 56px;
+    flex-wrap: wrap;
+    padding: 8px 12px;
+}
+
+.le-analysis__topbar .le-topbar__spacer {
+    display: none;
+}
+
+.le-analysis__topbar .le-page__titles {
+    flex-grow: 1;
+    min-width: 0;
+}
+
+.le-analysis__topbar .le-library__subtitle {
+    white-space: normal;
+}
+
+.le-analysis__actions {
+    flex-direction: row;
+    flex-wrap: wrap;
+    flex-basis: 100%;
+    min-width: 0;
+    margin-top: 6px;
+}
+
+.le-analysis__actions > .le-btn {
+    flex-shrink: 0;
+    margin: 0 6px 0 0;
+}
+
 .le-divider {
     width: 1px;
     height: 22px;
@@ -1939,6 +1972,23 @@
 
 .le-analysis__detail {
     flex-grow: 1;
+    min-width: 0;
+}
+
+.le-analysis .le-panel__header {
+    flex-wrap: wrap;
+    align-items: flex-start;
+}
+
+.le-analysis .le-panel__header > .le-panel__titles {
+    flex-basis: 100%;
+    min-width: 0;
+}
+
+.le-analysis .le-panel__header > .le-btn,
+.le-analysis .le-panel__header > .le-analysis-rerun {
+    max-width: 100%;
+    margin: 8px 6px 0 0;
 }
 
 .le-analysis__overview {
@@ -1983,18 +2033,21 @@
 .le-run-row__text {
     flex-grow: 1;
     flex-shrink: 1;
+    flex-basis: 0;
+    min-width: 0;
 }
 
 .le-run-row__title {
     -unity-font-style: bold;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
+    min-width: 0;
+    white-space: normal;
 }
 
 .le-run-row__meta {
     margin-top: 2px;
     font-size: 12px;
+    min-width: 0;
+    white-space: normal;
 }
 
 .le-app .le-run-row__meta {
@@ -2002,9 +2055,13 @@
 }
 
 .le-run-row__value {
+    width: 64px;
+    flex-shrink: 0;
     margin-left: 10px;
     font-size: 14px;
     -unity-font-style: bold;
+    -unity-text-align: middle-right;
+    white-space: nowrap;
 }
 
 .le-compare-row {
@@ -2300,6 +2357,52 @@
     width: 160px;
 }
 
+.le-config-experiment__label,
+.le-config-experiment__hint {
+    width: 100%;
+    min-width: 0;
+    white-space: normal;
+}
+
+.le-config-experiment__slider {
+    width: 100%;
+    min-width: 0;
+}
+
+.le-config-experiment__slider .le-slider__track {
+    min-width: 0;
+}
+
+.le-config-experiment .le-switch-row {
+    height: auto;
+    min-height: 34px;
+    align-items: flex-start;
+}
+
+.le-config-experiment .le-switch-row__label {
+    min-width: 0;
+    margin-right: 12px;
+    white-space: normal;
+}
+
+.le-config-experiment .le-switch {
+    flex-shrink: 0;
+}
+
+.le-config-experiment .le-config-seed {
+    flex-direction: column;
+    align-items: stretch;
+}
+
+.le-config-experiment .le-config-seed .le-field-label {
+    width: auto;
+    margin: 4px 0 6px 0;
+}
+
+.le-config-experiment .le-config-seed__input {
+    width: 100%;
+}
+
 /* ------------------------------------------------------------ analysis extras */
 
 .le-run-row__icon {
@@ -2499,10 +2602,14 @@
 
 .le-kpi__track {
     height: 4px;
-    margin-top: 8px;
+    margin: 8px 0 6px 0;
     border-radius: 2px;
     background-color: var(--surface-3);
     overflow: hidden;
+}
+
+.le-kpi__value--tracked {
+    margin-top: 0;
 }
 
 .le-kpi__fill {
@@ -2744,7 +2851,7 @@
 }
 
 .le-run-settings {
-    width: 260px;
+    width: 320px;
     padding: 2px 8px 8px 8px;
 }
 
@@ -3986,12 +4093,16 @@
 /* Analysis: the seed choice beside "Run again" */
 .le-analysis-rerun {
     flex-direction: row;
+    flex-wrap: wrap;
     align-items: center;
-    flex-shrink: 0;
+    flex-shrink: 1;
+    min-width: 0;
 }
 
 .le-analysis-rerun__mode {
     width: 170px;
+    max-width: 100%;
+    flex-shrink: 1;
     margin: 0 4px 0 0;
 }
 
@@ -4032,4 +4143,6 @@
 
 .le-analysis-rerun__seed {
     width: 110px;
+    max-width: 100%;
+    flex-shrink: 1;
 }

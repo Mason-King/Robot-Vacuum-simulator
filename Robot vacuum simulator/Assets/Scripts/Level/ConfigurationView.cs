@@ -283,6 +283,7 @@ namespace RobotVacuum.LevelEditor
 
         void BuildExperiment(VisualElement panel)
         {
+            panel.AddToClassList("le-config-experiment");
             PanelTitle(panel, IconKind.Chart, "Experiment",
                 "Randomness, measurement resolution and batch limits. The same seed and settings always reproduce the same run.");
 
@@ -302,32 +303,38 @@ namespace RobotVacuum.LevelEditor
                 seed.SetEnabled(!value);
             };
 
-            Ui.Text(panel, "Coverage grid cell size", "le-field-label le-panel__gap");
+            Ui.Text(panel, "Coverage grid cell size", "le-field-label le-panel__gap le-config-experiment__label");
             var cell = new ValueSlider(SimConfig.MinCellSize, SimConfig.MaxCellSize, SimConfig.CellSize, Ui.FormatSmallLength, true)
             {
                 Label = "Cell size",
                 InputScale = Ui.SmallLengthInputScale,
             };
+            cell.AddToClassList("le-config-experiment__slider");
             cell.ValueChanged += value => SimConfig.CellSize = value;
             panel.Add(cell);
-            Ui.Text(panel, "Finer cells trace edges more exactly but cost more time. Coverage is a share of area, so results stay comparable across sizes.", "le-empty-hint");
+            Ui.Text(panel, "Finer cells trace edges more exactly but cost more time. Coverage is a share of area, so results stay comparable across sizes.",
+                "le-empty-hint le-config-experiment__hint");
 
-            Ui.Text(panel, "Telemetry sampling interval", "le-field-label le-panel__gap");
+            Ui.Text(panel, "Telemetry sampling interval", "le-field-label le-panel__gap le-config-experiment__label");
             var telemetry = new ValueSlider(SimConfig.MinTelemetryInterval, SimConfig.MaxTelemetryInterval, SimConfig.TelemetryInterval,
-                v => $"{v:0.##} s of simulated time", true);
+                v => $"{v:0.##} s", true);
+            telemetry.AddToClassList("le-config-experiment__slider");
             telemetry.ValueChanged += value => SimConfig.TelemetryInterval = value;
             panel.Add(telemetry);
+            Ui.Text(panel, "Seconds of simulated time between telemetry samples.",
+                "le-empty-hint le-config-experiment__hint");
 
-            Ui.Text(panel, "Run time limit", "le-field-label le-panel__gap");
+            Ui.Text(panel, "Run time limit", "le-field-label le-panel__gap le-config-experiment__label");
             var limitOn = new SwitchToggle("Stop single runs at the time limit", SimConfig.RunLimitEnabled);
             panel.Add(limitOn);
-            var limit = new ValueSlider(1f, SimConfig.MaxRunLimitSeconds, SimConfig.RunLimitSeconds, v => SimConfig.FormatLimit(v) + " (h:mm:ss)", true);
+            var limit = new ValueSlider(1f, SimConfig.MaxRunLimitSeconds, SimConfig.RunLimitSeconds, SimConfig.FormatLimit, true);
+            limit.AddToClassList("le-config-experiment__slider");
             limit.ValueChanged += value => SimConfig.RunLimitSeconds = Mathf.Max(1f, Mathf.Round(value));
             panel.Add(limit);
             limitOn.ValueChanged += on => SimConfig.RunLimitEnabled = on;
             Ui.Text(panel, "Simulated seconds (type an exact value in the box). Every batch trial ends here at the latest; a single run only when the switch is on " +
                            "(it then stops and can be resumed). Runs also end when the battery runs out or the floor is clean, " +
-                           "and the program never lets one go past 24 h.", "le-empty-hint");
+                           "and the program never lets one go past 24 h.", "le-empty-hint le-config-experiment__hint");
         }
 
         void SaveConfiguration()
