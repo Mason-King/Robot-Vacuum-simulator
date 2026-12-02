@@ -3,7 +3,7 @@
 Floor plans are plain JSON. You can write or edit one in any text editor and bring it in with **Import** on the level editor's floor plan list, or take one out with **Export…** on a floor plan's menu. The app doesn't need to be running to read or write these files.
 
 - **In the Unity Editor:** Import and Export open file dialogs.
-- **In a Windows build:** Export writes to `%USERPROFILE%\AppData\LocalLow\DefaultCompany\Robot vacuum simulator\Exports`. Import reads every `.json` file in the `Import` folder beside it, then moves each one it read into `Import\Imported`.
+- **In a Windows build:** Export writes to `%USERPROFILE%\AppData\LocalLow\DefaultCompany\VACSim\Exports`. Import reads every `.json` file in the `Import` folder beside it, then moves each one it read into `Import\Imported`.
 
 The library's own copies live in that same data folder under `Levels`. They use this format too, minus the room covering names that exported files add.
 
