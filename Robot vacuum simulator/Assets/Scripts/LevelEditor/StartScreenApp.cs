@@ -285,6 +285,9 @@ namespace RobotVacuum.LevelEditor
         /// <summary>How long a "can't run this" message stays up: it is long, and the user has to act on it.</summary>
         const long RefusalToastMs = 7600;
 
+        /// <summary>Most seeds per algorithm the batch dialog takes (typed in the box; the slider drags 1-100).</summary>
+        internal const int MaxBatchSeeds = 10000;
+
         /// <param name="seed">The seed to use instead of the configuration's choice (Analysis "Run again"), or null.</param>
         void Run(LevelSnapshot level, string path, int? seed = null)
         {
@@ -373,7 +376,15 @@ namespace RobotVacuum.LevelEditor
             RebuildAlgorithmRows();
 
             Ui.Text(body, "Seeds per algorithm", "le-field-label le-panel__gap");
-            var trials = new ValueSlider(1f, 100f, spec.trials, v => $"{Mathf.Round(v):0}", true);
+            // The slider drags 1-100 for quick picks; the box takes larger batches (4.5: "large batches (100+)"), up to
+            // MaxBatchSeeds so a mistyped number can't start a batch that runs for days.
+            var trials = new ValueSlider(1f, 100f, 1f, v => $"{Mathf.Round(v):0}", true)
+            {
+                InputMax = MaxBatchSeeds,
+                Label = "Seeds per algorithm",
+            };
+            trials.AddToClassList("le-slider--wide-input");
+            trials.SetValueWithoutNotify(spec.trials);
             trials.ValueChanged += value => spec.trials = Mathf.RoundToInt(value);
             body.Add(trials);
 

@@ -264,6 +264,7 @@ namespace RobotVacuum.LevelEditor
         int pointerId = -1;
 
         float inputScale = 1f;
+        float inputMax;
 
         public event Action DragStarted;
         public event Action<float> ValueChanged;
@@ -286,12 +287,27 @@ namespace RobotVacuum.LevelEditor
             }
         }
 
+        /// <summary>
+        /// The largest value the number box takes, at least the slider's maximum (the default). Above the slider's
+        /// range the knob sits at the end and the read-out and box show the typed value; dragging stays in range.
+        /// </summary>
+        public float InputMax
+        {
+            get => inputMax;
+            set
+            {
+                inputMax = Mathf.Max(max, value);
+                SetValueWithoutNotify(this.value);
+            }
+        }
+
         string InputText(float stored) => (stored * inputScale).ToString("0.##", CultureInfo.InvariantCulture);
 
         public ValueSlider(float min, float max, float initial, Func<float, string> format, bool showInput = false)
         {
             this.min = min;
             this.max = Mathf.Max(min + 1e-4f, max);
+            inputMax = this.max;
             this.format = format ?? (v => v.ToString("0.00"));
 
             AddToClassList("le-slider");
@@ -322,8 +338,8 @@ namespace RobotVacuum.LevelEditor
 
         public void SetValueWithoutNotify(float next)
         {
-            value = Mathf.Clamp(next, min, max);
-            float t = (value - min) / (max - min);
+            value = Mathf.Clamp(next, min, inputMax);
+            float t = Mathf.Clamp01((value - min) / (max - min));
             fill.style.width = Length.Percent(t * 100f);
             knob.style.left = Length.Percent(t * 100f);
             readout.text = format(value);
@@ -344,14 +360,14 @@ namespace RobotVacuum.LevelEditor
 
             float next = typed / inputScale;
             float previous = value;
-            float clamped = Mathf.Clamp(next, min, max);
+            float clamped = Mathf.Clamp(next, min, inputMax);
             SetValueWithoutNotify(clamped);
             // Out of range: say so rather than change the number without a word (1.7.8, C.2). A typed value that only
             // rounds outside the range (the box shows two decimals) isn't worth a message.
-            if (Mathf.Abs(clamped - next) > 1e-3f * Mathf.Max(1f, Mathf.Abs(max - min)))
+            if (Mathf.Abs(clamped - next) > 1e-3f * Mathf.Max(1f, Mathf.Abs(inputMax - min)))
             {
                 string name = string.IsNullOrEmpty(Label) ? "That value" : Label;
-                OverlayLayer.Current?.Toast($"{name} can be {format(min)} to {format(max)}, so {typed.ToString("0.##", CultureInfo.InvariantCulture)} " +
+                OverlayLayer.Current?.Toast($"{name} can be {format(min)} to {format(inputMax)}, so {typed.ToString("0.##", CultureInfo.InvariantCulture)} " +
                                             $"was changed to {format(clamped)}.", durationMs: 6000);
             }
             if (!Mathf.Approximately(clamped, previous)) ValueChanged?.Invoke(clamped);

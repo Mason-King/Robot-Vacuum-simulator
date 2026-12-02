@@ -38,6 +38,24 @@ namespace RobotVacuum.Tests
         }
 
         [Test]
+        public void InputMax_LetsTheBoxGoPastTheSlider()
+        {
+            var overlay = new OverlayLayer();
+            var slider = new ValueSlider(1f, 100f, 10f, v => $"{v:0}", true) { InputMax = 10000f, Label = "Seeds per algorithm" };
+            float stored = -1f;
+            slider.ValueChanged += v => stored = v;
+
+            slider.ApplyTypedValue("2500");
+            Assert.AreEqual(2500f, stored, "a typed value above the slider's range is kept");
+            Assert.AreEqual("2500", slider.InputValue);
+            Assert.IsEmpty(overlay.ToastMessage);
+
+            slider.ApplyTypedValue("20000");
+            Assert.AreEqual(10000f, stored, "the box stops at InputMax");
+            StringAssert.Contains("Seeds per algorithm can be 1 to 10000", overlay.ToastMessage);
+        }
+
+        [Test]
         public void InRangeValue_ChangesWithoutAMessage()
         {
             var overlay = new OverlayLayer();

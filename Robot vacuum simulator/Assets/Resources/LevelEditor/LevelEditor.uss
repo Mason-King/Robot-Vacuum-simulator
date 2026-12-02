@@ -1140,6 +1140,11 @@
     -unity-text-align: middle-right;
 }
 
+/* A number box that takes five digits (the batch dialog's seed count, up to 10000). */
+.le-slider--wide-input .le-slider__input {
+    width: 92px;
+}
+
 .le-slider__input #unity-text-input,
 .le-slider__input .unity-base-text-field__input {
     min-height: 30px;
