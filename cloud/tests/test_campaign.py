@@ -3,10 +3,18 @@
 import copy
 import json
 import os
+import re
 import tempfile
 import unittest
 
 from vacuumctl import campaign as c
+
+
+def read_source(path):
+    """Reads a Unity source file the tests compare against, closing it straight away."""
+    with open(path, encoding="utf-8-sig") as handle:
+        return handle.read()
+
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 EXAMPLE = os.path.join(HERE, "..", "examples", "campaign.example.json")
@@ -17,7 +25,7 @@ ROOM = {"name": "Box", "floor": "Hardwood", "outline": [{"x": 0, "y": 0}, {"x": 
 def minimal(**extra):
     job = {"schemaVersion": 1, "campaignName": "t",
            "floorPlans": [{"name": "A", "rooms": [copy.deepcopy(ROOM)], "robotSpawn": {"x": 1, "y": 1}}],
-           "sweep": {"algorithms": ["RandomBounce", "spiral"], "seedStart": 5, "seedCount": 3}}
+           "sweep": {"algorithms": ["RandomBounce", "sheep"], "seedStart": 5, "seedCount": 3}}
     job.update(extra)
     return job
 
@@ -27,7 +35,7 @@ class CampaignTests(unittest.TestCase):
         job = c.normalise(minimal())
         self.assertEqual(c.validate(job), [])
         self.assertEqual([r["seed"] for r in job["runs"]], [5, 6, 7, 5, 6, 7])
-        self.assertEqual([r["algorithm"] for r in job["runs"]], ["RandomBounce"] * 3 + ["spiral"] * 3)
+        self.assertEqual([r["algorithm"] for r in job["runs"]], ["RandomBounce"] * 3 + ["sheep"] * 3)
         self.assertEqual([r["runIndex"] for r in job["runs"]], list(range(6)))
 
     def test_defaults_are_filled(self):
@@ -83,18 +91,27 @@ class CampaignTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as folder:
             path = os.path.join(folder, "job.json")
             job = minimal()
-            job["sweep"]["algorithms"] = ["randombounce", "spiral", "Boustrophedon Sweep", "BoustrophedonCrawl"]
+            job["sweep"]["algorithms"] = ["randombounce", "sheep", "Boustrophedon Sweep", "BoustrophedonCrawl", "MOUSE"]
             with open(path, "w") as handle:
                 json.dump(job, handle)
             prepared = c.prepare(path)
             self.assertEqual(sorted({r["algorithm"] for r in prepared["runs"]}),
-                             ["BoustrophedonCrawl", "BoustrophedonSweep", "Legacy.Spiral", "RandomBounce"])
+                             ["BoustrophedonCrawl", "BoustrophedonSweep", "Mouse", "RandomBounce", "Sheep"])
 
-    def test_slam_with_a_legacy_pattern_is_rejected(self):
+    def test_every_builtin_accepts_slam(self):
         job = c.normalise(minimal(configurations=[{"name": "slam", "sensing": {"slam": True}}]))
-        errors = c.validate(job)
-        self.assertTrue(any("SLAM" in e and "Spiral" in e for e in errors), errors)
+        job["sweep"]["algorithms"] = list(c.BUILTIN_ALGORITHMS)
+        job = c.normalise(job)
+        self.assertEqual(c.validate(job), [])
         self.assertEqual(job["configurations"][0]["sensing"]["lidarRayCount"], 360, "sensing defaults are filled")
+
+    def test_removed_legacy_patterns_are_rejected_by_name(self):
+        """The build no longer has Spiral, Wall follow or Lawnmower (HeadlessJobTests.RemovedPatternNames_AreUnknownAlgorithms)."""
+        for name in ["spiral", "Legacy.WallFollow", "Lawnmower"]:
+            job = minimal()
+            job["sweep"]["algorithms"] = [name]
+            errors = c.validate(c.normalise(job))
+            self.assertTrue(any("was removed from the simulator" in e for e in errors), errors)
 
     def test_vacuum_shape_defaults_to_round_and_is_checked(self):
         job = c.normalise(minimal())
@@ -110,12 +127,12 @@ class CampaignTests(unittest.TestCase):
 
     def test_vacuum_shapes_match_the_unity_source(self):
         root = os.path.join(HERE, "..", "..", "Robot vacuum simulator", "Assets", "Scripts", "Sim")
-        source = open(os.path.join(root, "VacuumShape.cs"), encoding="utf-8-sig").read()
+        source = read_source(os.path.join(root, "VacuumShape.cs"))
         for name in c.VACUUM_SHAPES:
             self.assertIn(f"        {name} = ", source)
         for alias in c._SHAPE_ALIASES:
             self.assertIn(f'case "{alias}":', source)
-        self.assertIn("shape = VacuumShapeKind.Round", open(os.path.join(root, "VacuumSettings.cs"), encoding="utf-8-sig").read())
+        self.assertIn("shape = VacuumShapeKind.Round", read_source(os.path.join(root, "VacuumSettings.cs")))
 
     def test_bad_sensing_values_are_reported(self):
         job = c.normalise(minimal(configurations=[{"sensing": {"noiseScale": 11, "lidarRayCount": 4, "slamCorrectionQuality": "Turbo"}}]))
@@ -163,18 +180,26 @@ class CampaignTests(unittest.TestCase):
 
     def test_builtin_algorithms_match_the_unity_catalog(self):
         root = os.path.join(HERE, "..", "..", "Robot vacuum simulator", "Assets")
-        catalog = open(os.path.join(root, "Scripts", "Sim", "Control", "CleaningAlgorithm.cs"), encoding="utf-8-sig").read()
-        for algorithm_id, (label, slam) in c.BUILTIN_ALGORITHMS.items():
-            if algorithm_id.startswith("Legacy."):
-                self.assertIn(f'new AlgorithmEntry("{algorithm_id}", "{label}", {str(slam).lower()}', catalog)
+        catalog = read_source(os.path.join(root, "Scripts", "Sim", "Control", "CleaningAlgorithm.cs"))
+        block = catalog[catalog.index("builtIns ="):]
+        block = block[:block.index("};")]
+        found = []
+        for ref, label, slam in re.findall(r'new AlgorithmEntry\(([\w.]+), "([^"]+)", (true|false)', block):
+            if ref == "RandomBounceId":
+                algorithm_id = re.search(r'RandomBounceId = "([^"]+)"', catalog).group(1)
             else:
-                self.assertIn(f'"{label}", {str(slam).lower()}', catalog)
+                source = read_source(os.path.join(root, "BuiltInAlgorithms", ref.split(".")[0] + ".cs"))
+                algorithm_id = re.search(r'const string Id = "([^"]+)"', source).group(1)
+            found.append((algorithm_id, label, slam == "true"))
+        self.assertGreater(len(found), 0, "no built-ins found in CleaningAlgorithm.cs")
+        self.assertEqual([(k, v[0], v[1]) for k, v in c.BUILTIN_ALGORITHMS.items()], found,
+                         "vacuumctl's BUILTIN_ALGORITHMS must list exactly the C# catalog's built-ins, in order")
 
     def test_defaults_match_the_unity_source(self):
         """Guards against the Python and C# defaults drifting apart."""
         root = os.path.join(HERE, "..", "..", "Robot vacuum simulator", "Assets", "Scripts")
-        settings = open(os.path.join(root, "Sim", "VacuumSettings.cs"), encoding="utf-8-sig").read()
-        battery = open(os.path.join(root, "Bot", "Battery.cs"), encoding="utf-8-sig").read()
+        settings = read_source(os.path.join(root, "Sim", "VacuumSettings.cs"))
+        battery = read_source(os.path.join(root, "Bot", "Battery.cs"))
         defaults = c.CONFIGURATION_DEFAULTS
         self.assertIn(f"driveSpeed = {defaults['vacuum']['driveSpeed']}f", settings)
         self.assertIn(f"reverseSpeed = {defaults['vacuum']['reverseSpeed']}f", settings)
@@ -185,7 +210,7 @@ class CampaignTests(unittest.TestCase):
         self.assertIn(f"operatingEnergyPerSecond = {defaults['battery']['operatingEnergyPerSecond']:g}f", battery)
         self.assertIn(f"stalledEnergyPerSecond = {defaults['battery']['stalledEnergyPerSecond']:g}f", battery)
 
-        run_settings = open(os.path.join(root, "Sim", "RunSettings.cs"), encoding="utf-8-sig").read()
+        run_settings = read_source(os.path.join(root, "Sim", "RunSettings.cs"))
         sensing = defaults["sensing"]
         self.assertIn(f"public bool slam;", run_settings)
         self.assertFalse(sensing["slam"])
@@ -193,8 +218,21 @@ class CampaignTests(unittest.TestCase):
         self.assertIn(f"lidarHalfAngleDegrees = {sensing['lidarHalfAngleDegrees']:g}f", run_settings)
         self.assertIn(f"lidarRayCount = {sensing['lidarRayCount']}", run_settings)
         self.assertIn(f"slamCorrectionQuality = Control.PoseCorrectionQuality.{sensing['slamCorrectionQuality']}", run_settings)
-        lidar = open(os.path.join(root, "Sim", "Sensors", "LidarSensor.cs"), encoding="utf-8-sig").read()
+        lidar = read_source(os.path.join(root, "Sim", "Sensors", "LidarSensor.cs"))
         self.assertIn(f"DefaultRangeMeters = {sensing['lidarRangeMeters']:g}f", lidar)
+
+    def test_stock_floor_types_match_the_unity_presets_in_order(self):
+        """A room's floorIndex counts into this list, so its order and values must be the app's (2.17)."""
+        palette = read_source(os.path.join(HERE, "..", "..", "Robot vacuum simulator", "Assets", "Scripts", "Level",
+                                           "FloorPalette.cs"))
+        presets = re.findall(r'new Preset \{ name = "([^"]+)",\s*hex = "\w+", speed = ([\d.]+)f, energyCost = ([\d.]+)f, '
+                             r'effort = ([\d.]+)f, soiling = ([\d.]+)f, step = ([\d.]+)f', palette)
+        self.assertTrue(presets, "could not read FloorPalette.DefaultPresets")
+        expected = [{"name": name, "speedMultiplier": float(speed), "energyCostMultiplier": float(energy),
+                     "cleaningEffort": float(effort), "soilingRate": float(soiling), "stepHeight": float(step)}
+                    for name, speed, energy, effort, soiling, step in presets]
+        actual = [{key: floor[key] for key in expected[0]} for floor in c.STOCK_FLOOR_TYPES]
+        self.assertEqual(expected, actual)
 
 
 if __name__ == "__main__":

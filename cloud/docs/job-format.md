@@ -11,6 +11,51 @@ Units are always metric: metres, m/s, degrees/s, simulated seconds, battery work
 metric/imperial switch is display-only.) Any field you leave out takes the default below, which is the same
 as the GUI's default. The Unity build re-validates everything before it runs (SDD 4.8).
 
+## Strict reading
+
+The file is read strictly, by the simulator and by `vacuumctl validate` alike. Each of these refuses the job (exit 2)
+with a message naming the field, rather than quietly running on defaults:
+
+- a field that doesn't exist (`"configuraton"`, `"CampaignId"`): the message suggests the field you probably meant.
+  Field names are case-sensitive. **A field whose name starts with `_` is a note** and is allowed anywhere
+  (`"_comment": "baseline run"`), since JSON has no comments;
+- a value of the wrong type: text where a number belongs (`"20"`), a fraction where a whole number belongs
+  (`"lidarRayCount": 10.5`), anything but `true`/`false` for a switch (`"slam": "yes"`);
+- `null` where an object or list belongs, and `null` entries in a list (leave a field out to get its default; a text
+  field may be `null`);
+- a whole number outside its range, a furniture `kind` that doesn't exist, the same field twice in one object;
+- invalid JSON: comments, trailing commas, `NaN`/`Infinity`, more than 64 levels of nesting. The message gives the
+  line and column.
+
+Files may be UTF-8 (with or without a byte order mark) or UTF-16/UTF-32 with a byte order mark.
+
+## Floor plan checks
+
+Beyond the field checks, a floor plan that can't mean anything **refuses the job**:
+
+- a room with fewer than 3 corners, one whose corners are all on one line, or one whose outline crosses or touches
+  itself (repeated neighbouring corners are fine). Outlines of more than 5,000 corners aren't checked for crossings;
+- `wallThickness` under 0.01 m, a doorway `width` under 0.05 m, a furniture `size` side under 0.1 m (the app's
+  minimums: before this check they were silently raised to them);
+- a doorway whose `roomA`/`roomB` is not -1 or the index of a room;
+- any point (room corner, doorway, wall stroke, furniture, `robotSpawn`) more than 10,000 m from 0,0, where the
+  simulator can't place things precisely; a rotation beyond ±100,000 degrees.
+
+A plan that will run but probably not as you meant **runs with a warning**. The warning is logged, listed in
+`results.json` → `warnings`, and copied into every affected run's `warnings`:
+
+- two rooms that overlap; a room smaller than the vacuum; a wall stroke with no length;
+- the vacuum starting inside or against blocking furniture, or inside a wall (per run);
+- size: more than 40 million grid cells (the plan's bounding box divided by the configuration's `cellSizeMeters`
+  squared - a 2 km room, or a 500 m room at fine cells, runs out of memory), more than 2,000 corners in a room, or
+  more than 100 rooms. As a guide, measured on a desktop PC: a run needs about 50 bytes per grid cell (10 million
+  cells about 1 GB, 40 million about 2 GB, 80 million about 3.8 GB) and its speed falls in step (20 simulated seconds
+  took 70 s of real time at 40 million cells); a plan of 500 small rooms took 8 minutes to set up one run, and that
+  setup time isn't covered by `maxRealSecondsPerRun`.
+
+`vacuumctl validate` prints the size and small-room warnings too. Furniture that overlaps a wall still fails only the
+runs of that plan (the failure names the furniture), so the rest of the batch goes ahead.
+
 ## Top level
 
 | Field | Default | Meaning |
@@ -19,12 +64,12 @@ as the GUI's default. The Unity build re-validates everything before it runs (SD
 | `campaignId` | generated | Unique ID: 1-128 letters, digits, `.`, `_` or `-`, starting with a letter or digit (it becomes an S3 prefix and an IAM resource name). `vacuumctl` generates `<name>-<UTC time>-<random>`. |
 | `campaignName` | `"Campaign"` | Shown in results. |
 | `description` | | Free text. |
-| `floorTypes` | stock 6 | Floor coverings rooms can use. Empty = Hardwood, Tile, Laminate, Low Carpet, High Carpet, Area Rug with the app's values. Giving any replaces the whole list. |
+| `floorTypes` | stock 6 | Floor coverings rooms can use. Empty = Hardwood, Tile, Low Carpet, High Carpet, Area Rug, Laminate with the app's values, in that order (a room's `floorIndex` counts from 0 in this list, the same as in the app). Giving any replaces the whole list. |
 | `floorPlans` | required | One or more floor plans in the format of `Robot vacuum simulator/Docs/floor-plan-format.md` (an exported floor plan file pasted in as-is). With `vacuumctl` you may instead write `{ "file": "floorplans/x.json" }` (path relative to the campaign file); it is inlined before upload. |
 | `configurations` | one default | Named vacuum + battery + simulation settings. |
 | `algorithmFiles` | | Custom algorithms to carry to the nodes: `.cs` files and folders, relative to the campaign file. `vacuumctl` inlines them into `algorithmSources`. See "Custom algorithms" below. |
 | `algorithmSources` | | `[{ "path": "MyAlgo.cs", "source": "..." }]` - what `algorithmFiles` becomes. You can also write it by hand. |
-| `sweep` | | The parameter sweep that generates `runs`. |
+| `sweep` | | The parameter sweep that generates `runs`. `seedCount` must be at least 1 (unless `seeds` lists them), and the seeds may not go past 2,147,483,647. |
 | `runs` | from sweep | Explicit list of runs. `vacuumctl` always fills this in. |
 | `execution` | | How the nodes carry it out. |
 
@@ -94,19 +139,21 @@ Runs are generated in this order, numbered from 0: **floor plan → configuratio
 
 A run's algorithm can be written as:
 
-| Built-in id | Display name | SLAM | Also accepted |
-|---|---|---|---|
-| `RandomBounce` | Random | yes | |
-| `BoustrophedonSweep` | Boustrophedon Sweep | yes | |
-| `BoustrophedonCrawl` | Boustrophedon Crawl | yes | |
-| `Legacy.Spiral` | Spiral | no | `Spiral` |
-| `Legacy.WallFollow` | Wall follow | no | `WallFollow` |
-| `Legacy.Lawnmower` | Lawnmower | no | `Lawnmower` |
+| Built-in id | Display name | SLAM |
+|---|---|---|
+| `RandomBounce` | Random | yes |
+| `BoustrophedonSweep` | Boustrophedon Sweep | yes |
+| `BoustrophedonCrawl` | Boustrophedon Crawl | yes |
+| `Sheep` | Sheep | yes |
+| `Mouse` | Mouse | yes |
 
 or a custom algorithm's id, which is its `Namespace.ClassName` (or its display name). Both `vacuumctl` and the build
-rewrite every run's algorithm to the catalog id, so results always say `Legacy.Spiral` even if you wrote `spiral`. A
-configuration with `sensing.slam` on cannot use an algorithm that doesn't support SLAM (the legacy patterns don't); the
-job is rejected before anything runs.
+rewrite every run's algorithm to the catalog id, so results always say `BoustrophedonSweep` even if you wrote
+`boustrophedon sweep`. A configuration with `sensing.slam` on cannot use a custom algorithm that doesn't support SLAM;
+the job is rejected before anything runs.
+
+The old patterns `Spiral`, `WallFollow` and `Lawnmower` (`Legacy.*`) were removed from the simulator. A job that names
+one is rejected (`vacuumctl validate` says which); older results that contain them still import and report.
 
 ### Custom algorithms (3.8)
 
@@ -136,7 +183,7 @@ See `examples/slam-custom.example.json` and `examples/algorithms/LongStraights.c
 
 ## `runs[]`
 
-`{ "runIndex": 0, "floorPlan": 0, "configuration": 0, "algorithm": "Legacy.Spiral", "seed": 7 }` — `floorPlan` and
+`{ "runIndex": 0, "floorPlan": 0, "configuration": 0, "algorithm": "BoustrophedonSweep", "seed": 7 }` — `floorPlan` and
 `configuration` are indices into the lists above. `runIndex` values must be unique.
 
 ## `execution`
@@ -149,6 +196,11 @@ See `examples/slam-custom.example.json` and `examples/algorithms/LongStraights.c
 | `saveHeatmapImages` | true | Keep each run's three heatmap PNGs. |
 | `maxRealSecondsPerRun` | 3600 | Wall-clock limit per run; a run over it is stopped and recorded as an error (2.11). 0 = none. |
 
+A node runs its runs one after another in one process. Floor plans without cats give the same result for a run
+whatever node or position it lands in. With cats, a run's result can depend on the runs before it in that process,
+so changing `shardCount` can change individual cat runs (not their validity); see the README's "Known limitation:
+runs with cats".
+
 ## Command line of the headless build
 
 ```
@@ -157,7 +209,20 @@ See `examples/slam-custom.example.json` and `examples/algorithms/LongStraights.c
 ```
 
 `-configPath` without `-batchmode -nographics` is refused (SDD 2.1). `-shardIndex` falls back to
-`AWS_BATCH_JOB_ARRAY_INDEX`, `-shardCount` to `VACUUM_SHARD_COUNT`, then `execution.shardCount`.
+`AWS_BATCH_JOB_ARRAY_INDEX`, `-shardCount` to `VACUUM_SHARD_COUNT`, then `execution.shardCount`. A flag with a missing
+or unusable value (`-shardIndex abc`, `-shardIndex -3`, `-shardCount 0`, `-configPath` with no path) refuses the job
+rather than being ignored.
+
+**Output folder.** An `-outputPath` that is a file, on a drive that doesn't exist, or not a valid path refuses the job
+(exit 2, nothing written). While a job runs it holds `.headless.lock` in its output folder, and a second job given the
+same folder is refused. A refused job never overwrites a `results.json` that holds real runs.
+
+**Resume.** Without `-noResume`, a node picks up the runs already in its output folder's `results.json` (a retried
+cloud node, an interrupted local run). `results.json` records a fingerprint of everything that decides the results:
+floor types, floor plans, configurations, runs, carried algorithms and `maxRealSecondsPerRun`. If the folder holds
+results of another campaign, another shard, or an edited version of this job, the job is **refused** and the folder
+left as it is: run again with `-noResume` to replace those results, or choose another folder. Renaming the campaign
+doesn't count as an edit. Recorded runs that aren't part of this shard are dropped and run again.
 
 Exit codes: `0` all runs succeeded · `10` finished, some runs failed (see results) · `2` job rejected · `1` crashed.
 
@@ -191,4 +256,5 @@ its traceback. This is the dedicated network and infrastructure error log (SDD 8
 failed / missing run indices), one group per floor plan × configuration × algorithm with count, mean,
 sample variance, standard deviation and 95% confidence interval (Student's t) for each metric, and every
 individual run so the statistics can be recomputed by hand (AT-2.8-2). **`campaign_runs.csv`** has the same in spreadsheet form, in the same columns as the
-simulator's Analysis › Export CSV. The simulator shows the campaign with Analysis › Import results.
+simulator's Analysis › Export CSV. The simulator shows the campaign with Analysis › Import results, or opens
+straight into it with `RobotVacuum.exe -openResults <campaign folder>` (what vacuumctl offers when a batch finishes).

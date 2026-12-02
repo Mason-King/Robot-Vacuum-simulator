@@ -48,7 +48,7 @@ namespace RobotVacuum.Headless
         static void Boot()
         {
             var args = HeadlessArgs.Parse(Environment.GetCommandLineArgs());
-            if (string.IsNullOrEmpty(args.configPath) && !args.worker) return; // a normal GUI launch
+            if (!args.configPathGiven && !args.worker) return; // a normal GUI launch
 
             IsHeadlessJob = true;
             IsWorker = args.worker;
@@ -77,9 +77,16 @@ namespace RobotVacuum.Headless
                 return;
             }
 
-            if (Args.worker && !string.IsNullOrEmpty(Args.configPath))
+            if (Args.worker && Args.configPathGiven)
             {
                 Debug.LogError("[headless] -worker and -configPath can't be used together: a worker receives its jobs over the network.");
+                Application.Quit(ExitInvalid);
+                return;
+            }
+
+            if (Args.worker && Args.errors.Count > 0)
+            {
+                foreach (string error in Args.errors) Debug.LogError($"[headless] {error}");
                 Application.Quit(ExitInvalid);
                 return;
             }
@@ -121,6 +128,10 @@ namespace RobotVacuum.Headless
     public sealed class HeadlessArgs
     {
         public string configPath;
+
+        /// <summary>-configPath was on the command line, even without a usable path after it: still a headless job (refused).</summary>
+        public bool configPathGiven;
+
         public string outputPath;
         public int shardIndex = -1;
         public int shardCount;
@@ -133,6 +144,12 @@ namespace RobotVacuum.Headless
         public int workerPairMinutes = -1; // -1: open pairing for 10 minutes when started by hand, not when started from Settings
         public int workerParentPid;
 
+        /// <summary>
+        /// Our own flags given a missing or unusable value (-shardIndex abc, -shardCount -1). A job or worker with any of
+        /// these is refused (exit 2) rather than run with the flag ignored, which would make every shard run every run.
+        /// </summary>
+        public readonly System.Collections.Generic.List<string> errors = new System.Collections.Generic.List<string>();
+
         public static HeadlessArgs Parse(string[] argv)
         {
             var args = new HeadlessArgs();
@@ -141,25 +158,55 @@ namespace RobotVacuum.Headless
                 string flag = argv[i];
                 string value = i + 1 < argv.Length ? argv[i + 1] : null;
 
-                if (Is(flag, "-configPath") && value != null) { args.configPath = value; i++; }
-                else if (Is(flag, "-outputPath") && value != null) { args.outputPath = value; i++; }
-                else if (Is(flag, "-shardIndex") && TryInt(value, out int index)) { args.shardIndex = index; i++; }
-                else if (Is(flag, "-shardCount") && TryInt(value, out int count)) { args.shardCount = count; i++; }
+                if (Is(flag, "-configPath")) { args.configPathGiven = true; args.configPath = Text(args, flag, value, ref i) ?? args.configPath; }
+                else if (Is(flag, "-outputPath")) args.outputPath = Text(args, flag, value, ref i) ?? args.outputPath;
+                else if (Is(flag, "-shardIndex")) args.shardIndex = Whole(args, flag, value, 0, 9999, args.shardIndex, ref i);
+                else if (Is(flag, "-shardCount")) args.shardCount = Whole(args, flag, value, 1, 10000, args.shardCount, ref i);
                 else if (Is(flag, "-validateOnly")) args.validateOnly = true;
                 else if (Is(flag, "-noResume")) args.resume = false;
                 else if (Is(flag, "-worker")) args.worker = true;
-                else if (Is(flag, "-workerPort") && TryInt(value, out int port)) { args.workerPort = port; i++; }
-                else if (Is(flag, "-workerProcesses") && TryInt(value, out int processes)) { args.workerProcesses = processes; i++; }
-                else if (Is(flag, "-workerPairMinutes") && TryInt(value, out int minutes)) { args.workerPairMinutes = minutes; i++; }
-                else if (Is(flag, "-workerParentPid") && TryInt(value, out int parent)) { args.workerParentPid = parent; i++; }
+                else if (Is(flag, "-workerPort")) args.workerPort = Whole(args, flag, value, 1, 65535, args.workerPort, ref i);
+                else if (Is(flag, "-workerProcesses")) args.workerProcesses = Whole(args, flag, value, 1, 256, args.workerProcesses, ref i);
+                else if (Is(flag, "-workerPairMinutes")) args.workerPairMinutes = Whole(args, flag, value, 0, 100000, args.workerPairMinutes, ref i);
+                else if (Is(flag, "-workerParentPid")) args.workerParentPid = Whole(args, flag, value, 1, int.MaxValue, args.workerParentPid, ref i);
             }
 
-            if (args.shardIndex < 0 && TryInt(Environment.GetEnvironmentVariable("AWS_BATCH_JOB_ARRAY_INDEX"), out int envIndex))
+            if (args.shardIndex < 0 && TryInt(Environment.GetEnvironmentVariable("AWS_BATCH_JOB_ARRAY_INDEX"), out int envIndex) && envIndex >= 0)
                 args.shardIndex = envIndex;
-            if (args.shardCount <= 0 && TryInt(Environment.GetEnvironmentVariable("VACUUM_SHARD_COUNT"), out int envCount))
+            if (args.shardCount <= 0 && TryInt(Environment.GetEnvironmentVariable("VACUUM_SHARD_COUNT"), out int envCount) && envCount > 0)
                 args.shardCount = envCount;
 
             return args;
+        }
+
+        static string Text(HeadlessArgs args, string flag, string value, ref int i)
+        {
+            if (string.IsNullOrWhiteSpace(value) || (value.StartsWith("-") && value.Length > 1 && char.IsLetter(value[1])))
+            {
+                args.errors.Add($"{flag} needs a path after it.");
+                return null;
+            }
+            i++;
+            return value;
+        }
+
+        static int Whole(HeadlessArgs args, string flag, string value, int min, int max, int fallback, ref int i)
+        {
+            if (!TryInt(value, out int number))
+            {
+                args.errors.Add(value == null || (value.StartsWith("-") && !TryInt(value, out _))
+                    ? $"{flag} needs a whole number after it."
+                    : $"{flag} \"{value}\" is not a whole number.");
+                if (value != null && !value.StartsWith("-")) i++;
+                return fallback;
+            }
+            i++;
+            if (number < min || number > max)
+            {
+                args.errors.Add($"{flag} {number} is outside {min}-{max}.");
+                return fallback;
+            }
+            return number;
         }
 
         static bool Is(string arg, string flag) => string.Equals(arg, flag, StringComparison.OrdinalIgnoreCase);

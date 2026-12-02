@@ -9,7 +9,7 @@ using UnityEngine;
 namespace RobotVacuum.Tests
 {
     /// <summary>
-    /// Requirement 2.8 statistics in batches, and importing cloud / headless campaign results into the run history so
+    /// Requirement 2.8 statistics in batches, and importing cloud / headless campaign results as batches, read where vacuumctl wrote them, so
     /// Analysis shows them (2.18, 4.6). cloud/tests/test_results_in_app.py checks the vacuumctl side of the same contract.
     /// </summary>
     public class CampaignImportTests
@@ -128,14 +128,17 @@ namespace RobotVacuum.Tests
             return folder;
         }
 
+        string Batches => Path.Combine(root, "Batches");
+        string History => Path.Combine(root, "history.json");
+
+        List<RunReport> ImportedRuns() => BatchArchive.LoadAll(Batches).SelectMany(batch => batch.Reports()).ToList();
+
         [Test]
         public void Import_AddsEveryRun_OneBatchPerCondition()
         {
             string folder = WriteCampaign();
-            string history = Path.Combine(root, "history.json");
-            string data = Path.Combine(root, "Runs");
 
-            var result = CampaignImport.Import(folder, history, data);
+            var result = CampaignImport.Import(folder, Batches, History);
 
             CollectionAssert.IsEmpty(result.problems, string.Join("\n", result.problems));
             Assert.AreEqual(3, result.imported);
@@ -143,7 +146,11 @@ namespace RobotVacuum.Tests
             Assert.AreEqual(2, result.withoutDetails, "run 1 had no files, run 2 failed before writing any");
             CollectionAssert.AreEquivalent(new[] { "camp-1/Two rooms/short", "camp-1/Two rooms/slam" }, result.batchIds);
 
-            var runs = RunHistory.LoadAll(history);
+            var batches = BatchArchive.LoadAll(Batches);
+            CollectionAssert.AreEquivalent(result.batchIds, batches.Select(b => b.batchId));
+            Assert.IsEmpty(RunHistory.LoadAll(History), "batches, not single runs");
+
+            var runs = ImportedRuns();
             Assert.AreEqual(3, runs.Count);
             var withFiles = runs.Single(r => r.trial == 0);
             Assert.AreEqual(CampaignImport.RunIdFor("camp-1", 0), withFiles.id);
@@ -153,46 +160,82 @@ namespace RobotVacuum.Tests
             Assert.AreEqual("Cloud", withFiles.SourceLabel);
             Assert.AreEqual("Test campaign", withFiles.campaignName);
             Assert.AreEqual("short", withFiles.configuration);
-            Assert.AreEqual("AAAA", withFiles.coverageMap, "the map comes from summary.json");
             Assert.IsTrue(withFiles.headless);
             Assert.IsTrue(withFiles.IsImported);
-            Assert.AreEqual(Path.Combine(data, withFiles.id), withFiles.dataFolder, "files are copied into the app's own folder");
-            Assert.IsTrue(File.Exists(Path.Combine(withFiles.dataFolder, "summary.json")));
-            Assert.IsTrue(File.Exists(Path.Combine(withFiles.dataFolder, "replay.json")));
-            Assert.IsFalse(File.Exists(Path.Combine(withFiles.dataFolder, "external_model.json")), "the large model isn't copied");
+
+            string runFolder = Path.Combine(folder, "shards", "shard-0000", "runs", "aaa");
+            Assert.AreEqual(Path.GetFullPath(runFolder), withFiles.dataFolder, "the run's files are read where vacuumctl wrote them");
+            Assert.IsFalse(Directory.Exists(Path.Combine(root, "Runs")), "nothing is copied into the app");
+            Assert.AreEqual("AAAA", BatchArchive.LoadTrial(withFiles.dataFolder).coverageMap, "the map comes from the run's summary.json");
 
             var numbersOnly = runs.Single(r => r.trial == 1);
             Assert.AreEqual(60f, numbersOnly.coveragePercent);
-            Assert.AreEqual(300f, numbersOnly.vacuum.batteryCapacity);
-            Assert.IsTrue(string.IsNullOrEmpty(numbersOnly.dataFolder), "no files to point at (saved as \"\" by JsonUtility)");
+            Assert.AreEqual(90f, numbersOnly.batteryUsed);
+            Assert.IsTrue(string.IsNullOrEmpty(numbersOnly.dataFolder), "no files to point at");
 
             var failed = runs.Single(r => r.trial == 2);
             Assert.AreEqual("boom", failed.failure);
             Assert.AreEqual("camp-1/Two rooms/slam", failed.batchId);
 
             // The short condition's batch: two algorithms, statistics as for a batch run in the app.
-            var shortBatch = BatchStats.Summarise(runs.FindAll(r => r.batchId == "camp-1/Two rooms/short"));
+            var shortBatch = BatchStats.Summarise(batches.Single(b => b.batchId == "camp-1/Two rooms/short").Reports());
             Assert.AreEqual(2, shortBatch.Count);
             Assert.AreEqual("BoustrophedonSweep", shortBatch[0].algorithmId, "best mean coverage first");
-            var slamBatch = BatchStats.Summarise(runs.FindAll(r => r.batchId == "camp-1/Two rooms/slam")).Single();
+            var slamBatch = BatchStats.Summarise(batches.Single(b => b.batchId == "camp-1/Two rooms/slam").Reports()).Single();
             Assert.AreEqual(1, slamBatch.failed);
             Assert.AreEqual(0, slamBatch.coverage.count);
         }
 
         [Test]
-        public void ImportingAgain_ReplacesInsteadOfDuplicating()
+        public void ImportingAgain_ReplacesInsteadOfDuplicating_AndClearsAnOlderImportFromTheHistory()
         {
             string folder = WriteCampaign();
-            string history = Path.Combine(root, "history.json");
-            string data = Path.Combine(root, "Runs");
-            RunHistory.Add(new RunReport { id = "local-run", levelName = "Mine", finishedAt = DateTime.Now.ToString("o") }, history);
+            RunHistory.Add(new RunReport { id = "local-run", levelName = "Mine", finishedAt = DateTime.Now.ToString("o") }, History);
+            // How older versions imported the campaign: one history entry per run.
+            RunHistory.Add(new RunReport { id = CampaignImport.RunIdFor("camp-1", 0), batchId = "camp-1/Two rooms/short",
+                source = "cloud", finishedAt = DateTime.Now.ToString("o") }, History);
 
-            CampaignImport.Import(folder, history, data);
-            CampaignImport.Import(folder, history, data);
+            CampaignImport.Import(folder, Batches, History);
+            CampaignImport.Import(folder, Batches, History);
 
-            var runs = RunHistory.LoadAll(history);
-            Assert.AreEqual(4, runs.Count, "3 imported runs once, plus the existing local run");
-            Assert.IsTrue(runs.Exists(r => r.id == "local-run"));
+            Assert.AreEqual(2, BatchArchive.LoadAll(Batches).Count);
+            Assert.AreEqual(3, ImportedRuns().Count, "3 imported runs, once");
+            CollectionAssert.AreEqual(new[] { "local-run" }, RunHistory.LoadAll(History).Select(r => r.id).ToArray(),
+                "the local run stays; the older import of the campaign goes");
+        }
+
+        [Test]
+        public void ACampaignBiggerThanTheRunHistory_ComesInWhole()
+        {
+            string folder = Path.Combine(root, "local-results", "big");
+            Directory.CreateDirectory(folder);
+            int count = RunHistory.MaxRuns + 500;
+            var file = new CampaignImport.ResultsFile { schemaVersion = 1, campaignId = "big", campaignName = "Big", generatedUtc = "2026-12-01T00:00:00Z" };
+            for (int i = 0; i < count; i++)
+                file.runs.Add(new CampaignImport.Outcome { runIndex = i, floorPlan = i % 2 == 0 ? "A" : "B", configuration = "c",
+                    algorithm = "RandomBounce", algorithmName = "Random", seed = i, succeeded = true, coveragePercent = 50f, simulatedSeconds = 60f });
+            File.WriteAllText(Path.Combine(folder, CampaignImport.ResultsFileName), JsonUtility.ToJson(file));
+
+            var result = CampaignImport.Import(folder, Batches, History);
+
+            CollectionAssert.IsEmpty(result.problems, string.Join("\n", result.problems));
+            Assert.AreEqual(count, result.imported);
+            Assert.AreEqual(2, result.batchIds.Count, "one batch per floor plan");
+            Assert.AreEqual(count, BatchArchive.LoadAll(Batches).Sum(b => b.trials.Count), "no run is dropped");
+        }
+
+        [Test]
+        public void DeletingAnImportedBatch_LeavesTheCampaignsFilesAlone()
+        {
+            string folder = WriteCampaign();
+            CampaignImport.Import(folder, Batches, History);
+            string runFolder = Path.Combine(folder, "shards", "shard-0000", "runs", "aaa");
+
+            BatchArchive.Delete("camp-1/Two rooms/short", Batches);
+
+            Assert.AreEqual(1, BatchArchive.LoadAll(Batches).Count);
+            Assert.IsTrue(File.Exists(Path.Combine(runFolder, "summary.json")), "the campaign folder is vacuumctl's, not the app's");
+            Assert.IsTrue(File.Exists(Path.Combine(folder, CampaignImport.ResultsFileName)), "so it can be imported again");
         }
 
         [Test]
@@ -200,10 +243,9 @@ namespace RobotVacuum.Tests
         {
             string folder = WriteCampaign();
             Directory.CreateDirectory(Path.Combine(root, "cloud-results", "not-a-campaign"));
-            string history = Path.Combine(root, "history.json");
             var roots = new[] { Path.Combine(root, "cloud-results"), Path.Combine(root, "local-results") };
 
-            var before = CampaignImport.Find(roots, RunHistory.LoadAll(history));
+            var before = CampaignImport.Find(roots, ImportedRuns());
             Assert.AreEqual(1, before.Count);
             Assert.AreEqual("Test campaign", before[0].name);
             Assert.AreEqual("cloud", before[0].source);
@@ -211,8 +253,8 @@ namespace RobotVacuum.Tests
             Assert.AreEqual(1, before[0].failed);
             Assert.IsFalse(before[0].imported);
 
-            CampaignImport.Import(folder, history, Path.Combine(root, "Runs"));
-            Assert.IsTrue(CampaignImport.Find(roots, RunHistory.LoadAll(history))[0].imported);
+            CampaignImport.Import(folder, Batches, History);
+            Assert.IsTrue(CampaignImport.Find(roots, ImportedRuns())[0].imported);
         }
 
         [Test]
@@ -220,16 +262,16 @@ namespace RobotVacuum.Tests
         {
             string folder = WriteCampaign();
             File.WriteAllText(Path.Combine(folder, "manifest.json"), "{ \"campaignId\": \"camp-1\" }"); // vacuumctl local: no bucket
-            string history = Path.Combine(root, "history.json");
-            CampaignImport.Import(folder, history, Path.Combine(root, "Runs"));
-            Assert.IsTrue(RunHistory.LoadAll(history).TrueForAll(r => r.source == "headless" && r.SourceLabel == "Headless"));
+            CampaignImport.Import(folder, Batches, History);
+            Assert.IsTrue(ImportedRuns().TrueForAll(r => r.source == "headless" && r.SourceLabel == "Headless"));
+            Assert.IsTrue(BatchArchive.LoadAll(Batches).TrueForAll(b => b.Title == "Headless · Test campaign"));
         }
 
         [Test]
         public void AFolderWithoutResults_IsReportedNotThrown()
         {
             Directory.CreateDirectory(root);
-            var result = CampaignImport.Import(root, Path.Combine(root, "history.json"), Path.Combine(root, "Runs"));
+            var result = CampaignImport.Import(root, Batches, History);
             Assert.AreEqual(0, result.imported);
             StringAssert.Contains("campaign_results.json", result.problems.Single());
         }
@@ -242,9 +284,23 @@ namespace RobotVacuum.Tests
             var file = JsonUtility.FromJson<CampaignImport.ResultsFile>(File.ReadAllText(path));
             file.schemaVersion = 2;
             File.WriteAllText(path, JsonUtility.ToJson(file, true));
-            var result = CampaignImport.Import(folder, Path.Combine(root, "history.json"), Path.Combine(root, "Runs"));
+            var result = CampaignImport.Import(folder, Batches, History);
             Assert.AreEqual(0, result.imported);
             StringAssert.Contains("schemaVersion 2", result.problems.Single());
+        }
+
+        // ---------------------------------------------------------------- launched by vacuumctl
+
+        [Test]
+        public void ResultsLaunch_ReadsTheFolderAfterTheFlag()
+        {
+            string folder = Path.Combine(root, "local-results", "camp-1");
+            Assert.AreEqual(Path.GetFullPath(folder), ResultsLaunch.Parse(new[] { "RobotVacuum.exe", "-openResults", folder }));
+            Assert.AreEqual(Path.GetFullPath(folder), ResultsLaunch.Parse(new[] { "x", "-OPENRESULTS", folder, "-other" }));
+            Assert.IsNull(ResultsLaunch.Parse(new[] { "RobotVacuum.exe" }));
+            Assert.IsNull(ResultsLaunch.Parse(new[] { "RobotVacuum.exe", "-openResults" }), "no value");
+            Assert.IsNull(ResultsLaunch.Parse(new[] { "RobotVacuum.exe", "-openResults", "-batchmode" }), "a flag isn't a folder");
+            Assert.IsNull(ResultsLaunch.Parse(null));
         }
     }
 }

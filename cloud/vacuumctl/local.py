@@ -23,6 +23,8 @@ def run_local(campaign_path, exe, out_dir, processes=1, open_report=True):
     if not os.path.isfile(exe):
         sys.exit(f"Simulator executable not found: {exe}")
     job = campaigns.prepare(campaign_path, shard_count=processes)
+    for warning in campaigns.warnings(job):
+        print(f"Warning: {warning}")
     count = job["execution"]["shardCount"]
     out_dir = os.path.abspath(os.path.join(out_dir, job["campaignId"]))
     job_path = os.path.join(out_dir, "job.json")
@@ -69,7 +71,6 @@ def run_local(campaign_path, exe, out_dir, processes=1, open_report=True):
     stats.write_runs_csv(results, os.path.join(out_dir, "campaign_runs.csv"))
     print(stats.format_table(results))
     print(f"Wall-clock time: {results['wallClockSeconds']:.1f} s. Results: {path}")
-    print("To see it in the simulator: Analysis > Import results.")
     from .report import write_report
     write_report(path, open_browser=open_report, job=job)
     return results
@@ -79,6 +80,37 @@ def run_local(campaign_path, exe, out_dir, processes=1, open_report=True):
 RESULT_FIELDS = ["endReason", "seed", "pattern", "coveragePercent", "fullyCleanedPercent", "targetMaxClean",
                  "blockedAreaSquareMeters", "simulatedSeconds"]
 SUMMARY_FIELDS = ["distanceMeters", "batteryUsed", "revisitCount", "timeTo50", "timeTo75", "timeTo90"]
+
+
+def check_with_simulator(job, exe, timeout=600):
+    """Has the simulator itself check a prepared job (-validateOnly), so problems only it can find - carried algorithm
+    code that doesn't compile or breaks the sandbox, a custom algorithm named like a built-in - are reported here.
+    Raises CampaignError with the simulator's reasons."""
+    import subprocess
+    import tempfile
+
+    if not os.path.isfile(exe):
+        raise campaigns.CampaignError([f"Simulator executable not found: {exe}"])
+    with tempfile.TemporaryDirectory(prefix="vacuumctl-validate-") as folder:
+        job_path = os.path.join(folder, "job.json")
+        campaigns.save(job, job_path)
+        command = [exe, "-batchmode", "-nographics", "-configPath", job_path, "-outputPath", os.path.join(folder, "out"),
+                   "-validateOnly", "-logFile", os.path.join(folder, "unity.log")]
+        try:
+            code = subprocess.run(command, timeout=timeout, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL).returncode
+        except (OSError, subprocess.TimeoutExpired) as error:
+            raise campaigns.CampaignError([f"The simulator could not check the job: {error}"])
+        if code == 0:
+            return
+        results = _read_json(os.path.join(folder, "out", "results.json")) or {}
+        reasons = results.get("errors") or []
+        if not reasons:
+            try:
+                with open(os.path.join(folder, "unity.log"), encoding="utf-8", errors="replace") as handle:
+                    reasons = [line.strip() for line in handle if "[headless]" in line and "rror" in line][-5:]
+            except OSError:
+                pass
+        raise campaigns.CampaignError(["The simulator refused the job:"] + (reasons or [f"it exited with code {code}."]))
 
 
 def compare_runs(folder_a, folder_b):

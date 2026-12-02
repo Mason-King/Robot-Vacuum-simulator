@@ -32,6 +32,9 @@ namespace RobotVacuum.LevelEditor
             shape = VacuumShapeKind.Round,
         };
 
+        /// <summary>A separate copy, for changing without touching the original.</summary>
+        public static VacuumSettings CopyOf(VacuumSettings settings) => settings != null ? (VacuumSettings)settings.MemberwiseClone() : Defaults();
+
         /// <summary>Reads the settings a robot currently has.</summary>
         public static VacuumSettings From(VacuumRobot robot, Battery battery) => new VacuumSettings
         {

@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Threading.Tasks;
 using RobotVacuum.LevelEditor.Cloud;
 using RobotVacuum.Sim.Control;
 using UnityEngine;
@@ -8,8 +9,8 @@ using UnityEngine;
 namespace RobotVacuum.LevelEditor
 {
     /// <summary>
-    /// Brings the results of a headless campaign (2.17) into the run history, so cloud and local headless batches
-    /// show in Analysis through the same results interface as runs made in the app (2.14, 2.18, 4.6, C.13).
+    /// Brings the results of a headless campaign (2.17) into Analysis as batches, so cloud, network and local headless
+    /// campaigns show through the same results interface as batches run in the app (2.14, 2.18, 4.6, C.13).
     ///
     /// A campaign folder is what <c>vacuumctl fetch</c> or <c>vacuumctl local</c> writes: campaign_results.json
     /// (every run's outcome, from the nodes' results.json) and shards/shard-NNNN/runs/&lt;guid&gt;/ with each run's
@@ -21,6 +22,12 @@ namespace RobotVacuum.LevelEditor
     /// files weren't downloaded) is still imported from its outcome, so the statistics stay complete. Each campaign
     /// becomes one batch per floor plan and configuration, so statistics never pool different conditions. Run ids
     /// are derived from the campaign and run index, so importing again replaces rather than duplicates (C.10).
+    ///
+    /// The batches go straight into <see cref="BatchArchive"/>, so a campaign of any size comes in whole (the run
+    /// history keeps only the newest <see cref="RunHistory.MaxRuns"/> single runs). Each run's replay, heatmaps and
+    /// CSVs are read where they are in the campaign folder, not copied: a 10,000-run campaign holds gigabytes.
+    /// Deleting the batch in Analysis leaves the campaign folder alone; moving or deleting the folder loses the
+    /// replays and maps, though the statistics stay.
     /// </summary>
     public static class CampaignImport
     {
@@ -28,9 +35,6 @@ namespace RobotVacuum.LevelEditor
         public const string CloudSource = "cloud";
         public const string HeadlessSource = "headless";
         public const string NetworkSource = "network";
-
-        /// <summary>Files not copied into the app's data folder: the full per-cell model is large and Analysis doesn't use it.</summary>
-        static readonly HashSet<string> SkippedFiles = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { "external_model.json" };
 
         // ---------------------------------------------------------------- the file vacuumctl writes (cloud/vacuumctl/stats.py aggregate)
 
@@ -192,11 +196,11 @@ namespace RobotVacuum.LevelEditor
         // ---------------------------------------------------------------- importing
 
         /// <summary>
-        /// Imports one campaign folder into the run history at <paramref name="historyPath"/> (default: the app's),
-        /// copying each run's files under <paramref name="dataRoot"/> (default: the app's Runs folder), so deleting
-        /// the run in Analysis never touches the downloaded campaign.
+        /// Imports one campaign folder as batches in <paramref name="batchFolder"/> (default: the app's), one per floor
+        /// plan and configuration. Runs this campaign left in the run history at <paramref name="historyPath"/> (older
+        /// versions imported there) are taken out, so nothing is counted twice.
         /// </summary>
-        public static Result Import(string folder, string historyPath = null, string dataRoot = null)
+        public static Result Import(string folder, string batchFolder = null, string historyPath = null)
         {
             var result = new Result();
             var file = Read(folder, out string problem);
@@ -208,54 +212,85 @@ namespace RobotVacuum.LevelEditor
 
             string source = SourceOf(folder);
             string finished = ParseTime(file.generatedUtc, Path.Combine(folder, ResultsFileName)).ToString("o");
-            dataRoot ??= Path.GetDirectoryName(RunHistory.DataFolderFor("x"));
             var runFolders = IndexRunFolders(folder);
 
-            var reports = new List<RunReport>();
+            // One condition at a time, so a big campaign never holds every run's full report in memory at once.
+            var conditions = new List<string>();
+            var byCondition = new Dictionary<string, List<Outcome>>();
             foreach (var outcome in file.runs)
             {
-                string id = RunIdFor(file.campaignId, outcome.runIndex);
-                string runName = string.IsNullOrEmpty(outcome.runFolder) ? null : Path.GetFileName(outcome.runFolder.TrimEnd('/', '\\'));
-                string runFolder = runName != null && runFolders.TryGetValue(runName, out string found) ? found : null;
-
-                RunReport report = runFolder != null ? ReadSummary(runFolder, result) : null;
-                if (report == null)
+                string batchId = BatchIdFor(file.campaignId, outcome.floorPlan, outcome.configuration);
+                if (!byCondition.TryGetValue(batchId, out var group))
                 {
-                    report = FromOutcome(outcome);
-                    result.withoutDetails++;
+                    byCondition[batchId] = group = new List<Outcome>();
+                    conditions.Add(batchId);
                 }
-
-                // What was run comes from the outcome: older builds didn't record the algorithm id in summary.json.
-                report.id = id;
-                report.batchId = BatchIdFor(file.campaignId, outcome.floorPlan, outcome.configuration);
-                report.trial = outcome.runIndex;
-                report.seed = outcome.seed;
-                report.algorithmId = outcome.algorithm;
-                report.algorithmName = !string.IsNullOrEmpty(outcome.algorithmName) ? outcome.algorithmName : AlgorithmCatalog.NameOf(outcome.algorithm);
-                report.headless = true;
-                report.source = source;
-                report.campaignName = string.IsNullOrEmpty(file.campaignName) ? file.campaignId : file.campaignName;
-                report.configuration = outcome.configuration;
-                if (string.IsNullOrEmpty(report.levelName)) report.levelName = outcome.floorPlan;
-                report.levelPath = string.Empty; // the floor plan lives in the campaign's job file, not the level library
-                report.failure = outcome.succeeded ? string.Empty
-                    : !string.IsNullOrEmpty(outcome.error) ? outcome.error : $"The run didn't succeed ({outcome.endReason}).";
-                if (string.IsNullOrEmpty(report.endReason)) report.endReason = outcome.endReason;
-                report.finishedAt = finished;
-                report.dataFolder = runFolder != null ? CopyRunFolder(runFolder, Path.Combine(dataRoot, id), result) : null;
-
-                if (!outcome.succeeded) result.failed++;
-                if (!result.batchIds.Contains(report.batchId)) result.batchIds.Add(report.batchId);
-                reports.Add(report);
+                group.Add(outcome);
             }
 
-            int afterImport = reports.Count + RunHistory.LoadAll(historyPath).FindAll(r => !r.id.StartsWith(file.campaignId + "-run")).Count;
-            if (afterImport > RunHistory.MaxRuns)
-                result.problems.Add($"The history keeps the newest {RunHistory.MaxRuns} runs, so {afterImport - RunHistory.MaxRuns} older run(s) were dropped.");
+            foreach (string batchId in conditions)
+            {
+                var reports = new List<RunReport>();
+                foreach (var outcome in byCondition[batchId])
+                {
+                    var report = ReportFor(file, outcome, batchId, source, finished, runFolders, result);
+                    if (!outcome.succeeded) result.failed++;
+                    reports.Add(report);
+                }
 
-            RunHistory.AddRange(reports, historyPath);
-            result.imported = reports.Count;
+                BatchArchive.Save(BatchArchive.Build(batchId, reports), batchFolder);
+                result.batchIds.Add(batchId);
+                result.imported += reports.Count;
+            }
+
+            RunHistory.RemoveCampaign(file.campaignId, historyPath);
             return result;
+        }
+
+        /// <summary>
+        /// Starts <see cref="Import"/> on a worker thread, into the app's own batch folder and history: a 10,000-run
+        /// campaign takes a while to read. Call it from the main thread, which works out those paths (Unity only
+        /// answers them there) and loads the algorithm catalog first.
+        /// </summary>
+        public static Task<Result> ImportInBackground(string folder)
+        {
+            string batchFolder = BatchArchive.DefaultFolder, historyPath = RunHistory.DefaultPath;
+            _ = AlgorithmCatalog.Entries.Count;
+            return Task.Run(() => Import(folder, batchFolder, historyPath));
+        }
+
+        static RunReport ReportFor(ResultsFile file, Outcome outcome, string batchId, string source, string finished,
+                                   Dictionary<string, string> runFolders, Result result)
+        {
+            string runName = string.IsNullOrEmpty(outcome.runFolder) ? null : Path.GetFileName(outcome.runFolder.TrimEnd('/', '\\'));
+            string runFolder = runName != null && runFolders.TryGetValue(runName, out string found) ? found : null;
+
+            RunReport report = runFolder != null ? ReadSummary(runFolder, result) : null;
+            if (report == null)
+            {
+                report = FromOutcome(outcome);
+                result.withoutDetails++;
+            }
+
+            // What was run comes from the outcome: older builds didn't record the algorithm id in summary.json.
+            report.id = RunIdFor(file.campaignId, outcome.runIndex);
+            report.batchId = batchId;
+            report.trial = outcome.runIndex;
+            report.seed = outcome.seed;
+            report.algorithmId = outcome.algorithm;
+            report.algorithmName = !string.IsNullOrEmpty(outcome.algorithmName) ? outcome.algorithmName : AlgorithmCatalog.NameOf(outcome.algorithm);
+            report.headless = true;
+            report.source = source;
+            report.campaignName = string.IsNullOrEmpty(file.campaignName) ? file.campaignId : file.campaignName;
+            report.configuration = outcome.configuration;
+            if (string.IsNullOrEmpty(report.levelName)) report.levelName = outcome.floorPlan;
+            report.levelPath = string.Empty; // the floor plan lives in the campaign's job file, not the level library
+            report.failure = outcome.succeeded ? string.Empty
+                : !string.IsNullOrEmpty(outcome.error) ? outcome.error : $"The run didn't succeed ({outcome.endReason}).";
+            if (string.IsNullOrEmpty(report.endReason)) report.endReason = outcome.endReason;
+            report.finishedAt = finished;
+            report.dataFolder = runFolder != null ? Path.GetFullPath(runFolder) : null; // read in place, not copied
+            return report;
         }
 
         [Serializable]
@@ -335,23 +370,6 @@ namespace RobotVacuum.LevelEditor
             cellSize = outcome.cellSizeMeters,
             vacuum = new VacuumSettings { batteryCapacity = outcome.batteryCapacity },
         };
-
-        static string CopyRunFolder(string from, string to, Result result)
-        {
-            try
-            {
-                Directory.CreateDirectory(to);
-                foreach (string file in Directory.GetFiles(from))
-                    if (!SkippedFiles.Contains(Path.GetFileName(file)))
-                        File.Copy(file, Path.Combine(to, Path.GetFileName(file)), true);
-                return to;
-            }
-            catch (Exception exception)
-            {
-                result.problems.Add($"Couldn't copy {from}: {exception.Message}");
-                return null;
-            }
-        }
 
         static DateTime ParseTime(string text, string fallbackFile)
         {

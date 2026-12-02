@@ -193,8 +193,10 @@ namespace RobotVacuum.LevelEditor
             };
             panel.Add(units);
 
-            AddSlider(panel, "Drive speed", 0.05f, 2f, settings.driveSpeed, settings.FormatSpeed, v => settings.driveSpeed = v);
-            AddSlider(panel, "Reverse speed", 0.05f, 1.5f, settings.reverseSpeed, settings.FormatSpeed, v => settings.reverseSpeed = v);
+            AddSlider(panel, "Drive speed", 0.05f, 2f, settings.driveSpeed, settings.FormatSpeed, v => settings.driveSpeed = v)
+                .InputScale = Ui.LengthInputScale;
+            AddSlider(panel, "Reverse speed", 0.05f, 1.5f, settings.reverseSpeed, settings.FormatSpeed, v => settings.reverseSpeed = v)
+                .InputScale = Ui.LengthInputScale;
             AddSlider(panel, "Turn speed", 30f, 720f, settings.turnSpeed, v => $"{v:0} °/s", v => settings.turnSpeed = v);
             AddSlider(panel, "Battery capacity", 10f, Battery.MaxCapacity, settings.batteryCapacity, VacuumSettings.FormatCapacity,
                 v => settings.batteryCapacity = v);
@@ -266,6 +268,7 @@ namespace RobotVacuum.LevelEditor
                 float stock = floor.cleaningEffort;
                 var slider = new ValueSlider(FloorTuning.MinCleaningEffort, FloorTuning.MaxCleaningEffort,
                     SimConfig.CleaningEffortFor(label) ?? stock, v => $"{v:0.0} · {1f / v:0.00}× rate", true);
+                slider.Label = $"{label} cleaning effort";
                 slider.AddToClassList("le-config-floor__slider");
                 slider.ValueChanged += value => SimConfig.SetCleaningEffort(label, Mathf.Approximately(value, stock) ? (float?)null : value);
                 row.Add(slider);
@@ -301,7 +304,11 @@ namespace RobotVacuum.LevelEditor
             };
 
             Ui.Text(panel, "Coverage grid cell size", "le-field-label le-panel__gap le-config-experiment__label");
-            var cell = new ValueSlider(SimConfig.MinCellSize, SimConfig.MaxCellSize, SimConfig.CellSize, Ui.FormatSmallLength, true);
+            var cell = new ValueSlider(SimConfig.MinCellSize, SimConfig.MaxCellSize, SimConfig.CellSize, Ui.FormatSmallLength, true)
+            {
+                Label = "Cell size",
+                InputScale = Ui.SmallLengthInputScale,
+            };
             cell.AddToClassList("le-config-experiment__slider");
             cell.ValueChanged += value => SimConfig.CellSize = value;
             panel.Add(cell);
@@ -386,18 +393,19 @@ namespace RobotVacuum.LevelEditor
             Ui.Text(titles, text, "le-panel__text");
         }
 
-        static void AddSlider(VisualElement parent, string label, float min, float max, float value,
+        static ValueSlider AddSlider(VisualElement parent, string label, float min, float max, float value,
             Func<float, string> format, Action<float> store)
         {
             Ui.Text(parent, label, "le-field-label le-panel__gap");
 
-            var slider = new ValueSlider(min, max, value, format, true);
+            var slider = new ValueSlider(min, max, value, format, true) { Label = label };
             slider.ValueChanged += next =>
             {
                 store(next);
                 SimConfig.Save();
             };
             parent.Add(slider);
+            return slider;
         }
     }
 }

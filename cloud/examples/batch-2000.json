@@ -1,0 +1,13 @@
+{
+  "schemaVersion": 1,
+  "campaignName": "batch 2000",
+  "description": "2000 runs: every built-in algorithm x 400 seeds on the two-room plan, 30 simulated minutes each at most.",
+  "floorPlans": [ { "file": "floorplans/two-rooms.json" } ],
+  "configurations": [ { "name": "standard", "simulation": { "maxSimulatedSeconds": 1800 } } ],
+  "sweep": {
+    "algorithms": [ "RandomBounce", "BoustrophedonSweep", "BoustrophedonCrawl", "Sheep", "Mouse" ],
+    "seedStart": 1,
+    "seedCount": 400
+  },
+  "execution": { "shardCount": 8, "saveExternalModel": false }
+}

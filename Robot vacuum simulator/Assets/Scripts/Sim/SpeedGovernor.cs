@@ -20,6 +20,10 @@ namespace RobotVacuum.Sim
     /// i.e. the time scale in steps), it also lowers Time.timeScale to that many steps, and raises it back towards the
     /// requested speed as the cost falls. <see cref="SimulationSpeed.Requested"/> stays what was asked for.
     ///
+    /// Unpaced (headless, <see cref="SimulationSpeed.ApplyUnpaced"/>) the time scale stays 1 and the same step count
+    /// is handed to each frame as its captured length (Time.captureDeltaTime), so frames follow one another as fast as
+    /// the machine runs them instead of waiting for the wall clock.
+    ///
     /// The physics step itself never changes, so a run's results are the same at any speed.
     /// </summary>
     [DefaultExecutionOrder(-2000)]
@@ -27,6 +31,9 @@ namespace RobotVacuum.Sim
     {
         /// <summary>Steps a frame may run before any cost has been measured.</summary>
         const float InitialSteps = 8f;
+
+        /// <summary>Most steps one unpaced frame may run (5 simulated seconds), however cheap the steps.</summary>
+        const float MaxUnpacedSteps = 250f;
 
         /// <summary>Smoothing of the per-step cost: rises fast (a slow stretch is felt at once), falls slower.</summary>
         const double RiseWeight = 0.5, FallWeight = 0.2;
@@ -68,6 +75,20 @@ namespace RobotVacuum.Sim
         /// </remarks>
         public static float SustainableScale(float requested) => Mathf.Clamp(Mathf.Floor(sustainableSteps), 1f, requested);
 
+        /// <summary>
+        /// Unpaced: hands the next frame as many steps as fit the budget at the measured cost (larger of the two),
+        /// as its captured length, with the cap at least that long so Unity runs them all.
+        /// </summary>
+        public static void ApplyUnpacedFrame()
+        {
+            double cost = instance != null ? System.Math.Max(instance.stepCostMs, instance.slowStepCostMs) : 0;
+            float budgetSteps = cost > 0 ? (float)(SimulationSpeed.FrameBudgetSeconds * 1000.0 / cost) : InitialSteps;
+            allowedSteps = Mathf.Clamp(Mathf.Floor(budgetSteps), 1f, MaxUnpacedSteps);
+            float seconds = allowedSteps * Time.fixedDeltaTime;
+            Time.captureDeltaTime = seconds;
+            if (Time.maximumDeltaTime < seconds) Time.maximumDeltaTime = seconds;
+        }
+
         /// <summary>Tells the governor <see cref="SimulationSpeed.Apply"/> just set this time scale for it.</summary>
         public static void NoteScale(float scale, float maximumDeltaTime)
         {
@@ -92,7 +113,7 @@ namespace RobotVacuum.Sim
 
         void Update()
         {
-            float real = Time.unscaledDeltaTime;
+            float real = SimulationSpeed.RealDeltaTime;
             float step = Time.fixedDeltaTime;
 
             if (real > 0f)
@@ -112,6 +133,15 @@ namespace RobotVacuum.Sim
                 // hundred steps); after SlowHorizonSteps, a moving average over about that many steps.
                 stepsMeasured = System.Math.Min(stepsMeasured + stepsThisFrame, SlowHorizonSteps);
                 slowStepCostMs += (perStep - slowStepCostMs) * (stepsThisFrame / stepsMeasured);
+            }
+
+            if (SimulationSpeed.Unpaced)
+            {
+                // The time scale stays where it is (1, or 0 if something paused it); only the frame length is sized.
+                LastActive = true;
+                ApplyUnpacedFrame();
+                stepsThisFrame = 0;
+                return;
             }
 
             // What the cost allows, kept current even when idle, so the first speed change starts from it (the

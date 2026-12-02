@@ -69,7 +69,10 @@ namespace RobotVacuum.LevelEditor
         Obstacle moving;            // the piece being moved (placing is its copy), or null when adding
         float placingRotation;
 
-        VacuumSettings Settings => SimConfig.Vacuum;
+        // The vacuum settings this visit to the simulator runs with: a copy of the saved configuration, so the bar's
+        // changes apply to these runs (and are logged) without changing the configuration itself (2.16).
+        VacuumSettings runVacuum;
+        VacuumSettings Settings => runVacuum ??= VacuumSettings.CopyOf(SimConfig.Vacuum);
         LevelData Level => level;
         float SimTime => world != null ? world.SimTime : 0f;
 
@@ -160,8 +163,8 @@ namespace RobotVacuum.LevelEditor
             world = session != null ? new SimWorld(session) : null;
             if (world == null || world.Robot == null) return;
 
-            world.ApplyVacuumSettings();
-            recorder = new RunRecorder(world);
+            Settings.ApplyTo(world.Robot, world.Battery);
+            recorder = new RunRecorder(world, vacuumOverride: Settings);
             saved = false;
             escaped = false;
             offFloorSince = -1f;
@@ -620,15 +623,16 @@ namespace RobotVacuum.LevelEditor
             var units = new Segmented(new[] { "Imperial (ft)", "Metric (m)" }, Settings.useFeet ? 0 : 1);
             units.SelectionChanged += index =>
             {
-                SimConfig.UseFeet = index == 0;
+                SimConfig.UseFeet = index == 0; // a display choice: saved for every screen
+                Settings.useFeet = index == 0;
                 ShowVacuumSettings(anchor); // rebuild so the slider read-outs switch unit too
             };
             panel.Add(units);
 
             AddVacuumSetting(panel, "Drive speed", 0.05f, 2f, Settings.driveSpeed, Settings.FormatSpeed,
-                value => Settings.driveSpeed = value);
+                value => Settings.driveSpeed = value).InputScale = Ui.LengthInputScale;
             AddVacuumSetting(panel, "Reverse speed", 0.05f, 1.5f, Settings.reverseSpeed, Settings.FormatSpeed,
-                value => Settings.reverseSpeed = value);
+                value => Settings.reverseSpeed = value).InputScale = Ui.LengthInputScale;
             AddVacuumSetting(panel, "Turn speed", 30f, 720f, Settings.turnSpeed, value => $"{value:0} °/s",
                 value => Settings.turnSpeed = value);
             var capacity = AddVacuumSetting(panel, "Battery capacity", 10f, Battery.MaxCapacity, Settings.batteryCapacity, VacuumSettings.FormatCapacity,
@@ -705,13 +709,12 @@ namespace RobotVacuum.LevelEditor
             Ui.Text(parent, label, "le-field-label");
 
             float current = value;
-            var slider = new ValueSlider(min, max, value, format, true);
+            var slider = new ValueSlider(min, max, value, format, true) { Label = label };
             slider.ValueChanged += next =>
             {
                 recorder?.LogParameter(label, format(current), format(next));
                 current = next;
                 store(next);
-                SimConfig.Save();
                 if (world?.Robot != null) Settings.ApplyTo(world.Robot, world.Battery);
             };
             parent.Add(slider);

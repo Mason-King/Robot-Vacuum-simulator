@@ -31,8 +31,9 @@ namespace RobotVacuum.LevelEditor
             subtitle = Ui.Text(titles, string.Empty, "le-library__subtitle");
 
             Ui.Div(header, "le-topbar__spacer");
-            var import = Ui.Button(header, "Import", IconKind.Plus, () => ImportRequested?.Invoke(), "le-btn--ghost");
-            Ui.Tooltip(import, "Add a floor plan from a JSON file");
+            VisualElement import = null;
+            import = Ui.Button(header, "Import", IconKind.Plus, () => ImportRequested?.Invoke(import), "le-btn--ghost");
+            Ui.Tooltip(import, "Add a sample house plan, or a floor plan from a JSON file");
             VisualElement newButton = null;
             newButton = Ui.Button(header, "New floor plan", IconKind.Plus, () => NewRequested?.Invoke(newButton), "le-btn--primary");
 
@@ -44,8 +45,8 @@ namespace RobotVacuum.LevelEditor
 
         public event Action<string> OpenRequested;
 
-        /// <summary>The Import button was pressed.</summary>
-        public event Action ImportRequested;
+        /// <summary>An Import button was pressed; the element is the anchor for a menu.</summary>
+        public event Action<VisualElement> ImportRequested;
 
         /// <summary>The back button was pressed.</summary>
         public event Action HomeRequested;
@@ -86,9 +87,13 @@ namespace RobotVacuum.LevelEditor
             Ui.Text(empty, "No floor plans yet", "le-empty__title");
             Ui.Text(empty, "Draw rooms, cut doorways, then drop the vacuum in and watch it clean.", "le-empty__text");
 
+            var actions = Ui.Div(empty, "le-empty__actions");
             VisualElement start = null;
-            start = Ui.Button(Ui.Div(empty, "le-empty__actions"), "Create a floor plan", IconKind.Plus,
+            start = Ui.Button(actions, "Create a floor plan", IconKind.Plus,
                 () => NewRequested?.Invoke(start), "le-btn--primary");
+            VisualElement sample = null;
+            sample = Ui.Button(actions, "Import a sample house", IconKind.Grid,
+                () => ImportRequested?.Invoke(sample), "le-btn--ghost");
         }
 
         VisualElement BuildCard(LevelLibrary.Entry entry)

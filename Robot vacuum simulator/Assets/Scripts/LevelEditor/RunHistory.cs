@@ -290,11 +290,39 @@ namespace RobotVacuum.LevelEditor
         /// <summary>The folder a run's exported files go in.</summary>
         public static string DataFolderFor(string runId) => Path.Combine(Application.persistentDataPath, "Runs", runId);
 
+        /// <summary>
+        /// Whether deleting a run may delete its data folder. An imported campaign's runs are read where vacuumctl or a
+        /// network batch wrote them, so their folders belong to the campaign and stay; only folders under the app's own
+        /// Runs folder (runs made here, and campaigns imported by older versions, which copied them) are deleted.
+        /// </summary>
+        public static bool MayDeleteData(string dataFolder, string source)
+        {
+            if (string.IsNullOrEmpty(dataFolder)) return false;
+            if (string.IsNullOrEmpty(source)) return true;
+            try
+            {
+                string runs = Path.GetFullPath(Path.GetDirectoryName(DataFolderFor("x"))).TrimEnd(Path.DirectorySeparatorChar) + Path.DirectorySeparatorChar;
+                return Path.GetFullPath(dataFolder).StartsWith(runs, StringComparison.OrdinalIgnoreCase);
+            }
+            catch (Exception)
+            {
+                return false;
+            }
+        }
+
+        /// <summary>Takes a campaign's runs out of the history (older versions imported campaigns into it), leaving their files alone.</summary>
+        public static void RemoveCampaign(string campaignId, string path = null)
+        {
+            var runs = LoadAll(path);
+            string prefix = campaignId + "-run";
+            if (runs.RemoveAll(run => run.id.StartsWith(prefix, StringComparison.Ordinal)) > 0) Write(runs, path);
+        }
+
         static void DeleteData(RunReport run)
         {
             try
             {
-                if (!string.IsNullOrEmpty(run.dataFolder) && Directory.Exists(run.dataFolder)) Directory.Delete(run.dataFolder, true);
+                if (MayDeleteData(run.dataFolder, run.source) && Directory.Exists(run.dataFolder)) Directory.Delete(run.dataFolder, true);
             }
             catch (Exception exception)
             {

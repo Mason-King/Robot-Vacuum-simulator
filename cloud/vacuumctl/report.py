@@ -12,13 +12,14 @@ import os
 import pathlib
 import webbrowser
 
-# The built-ins, in catalog order; each keeps its colour slot (1-6) in every report. Custom algorithms share 7-8.
-ALGORITHM_ORDER = ["RandomBounce", "BoustrophedonSweep", "BoustrophedonCrawl", "Legacy.Spiral", "Legacy.WallFollow", "Legacy.Lawnmower"]
-# Results from builds before algorithm ids used the bare pattern names.
+# The built-ins, in catalog order; each keeps its colour slot (1-5) in every report. Custom algorithms share 7-8.
+ALGORITHM_ORDER = ["RandomBounce", "BoustrophedonSweep", "BoustrophedonCrawl", "Sheep", "Mouse"]
+# The removed legacy patterns, so results from older builds still get a label; they share slot 6.
 LEGACY_IDS = {"Spiral": "Legacy.Spiral", "WallFollow": "Legacy.WallFollow", "Lawnmower": "Legacy.Lawnmower"}
+LEGACY_SLOT = 6
 ALGORITHM_LABELS = {"RandomBounce": "Random bounce", "BoustrophedonSweep": "Boustrophedon sweep",
-                    "BoustrophedonCrawl": "Boustrophedon crawl", "Legacy.Spiral": "Spiral", "Legacy.WallFollow": "Wall follow",
-                    "Legacy.Lawnmower": "Lawnmower"}
+                    "BoustrophedonCrawl": "Boustrophedon crawl", "Sheep": "Sheep", "Mouse": "Mouse",
+                    "Legacy.Spiral": "Spiral", "Legacy.WallFollow": "Wall follow", "Legacy.Lawnmower": "Lawnmower"}
 HEATMAP = "heatmap_floor_cleanliness.png"
 
 
@@ -42,6 +43,8 @@ def learn_labels(runs):
 def slot_of(algorithm):
     """Colour follows the algorithm, never its rank: the same algorithm is the same colour in every chart."""
     algorithm = LEGACY_IDS.get(algorithm, algorithm)
+    if algorithm in LEGACY_IDS.values():
+        return LEGACY_SLOT
     try:
         return ALGORITHM_ORDER.index(algorithm) + 1
     except ValueError:

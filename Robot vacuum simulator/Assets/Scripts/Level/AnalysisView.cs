@@ -38,6 +38,12 @@ namespace RobotVacuum.LevelEditor
         readonly HashSet<string> picked = new HashSet<string>();
         bool comparing;
 
+        // How the list is sorted (AnalysisSort); kept for the rest of the session, across visits to the page.
+        static AnalysisSortOrder sortOrder = AnalysisSortOrder.Newest;
+
+        [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
+        static void ResetStatics() => sortOrder = AnalysisSortOrder.Newest;
+
         // The selected batch's statistical report (ComparativeReport), kept while the batch stays selected.
         int reportMetric;
         ComparativeReport cachedReport;
@@ -158,17 +164,16 @@ namespace RobotVacuum.LevelEditor
             Rebuild();
         }
 
-        /// <summary>Single runs and batches together, newest first.</summary>
-        List<CompareSource> Entries()
+        /// <summary>Single runs and batches together, in the list's sort order.</summary>
+        List<CompareSource> Entries() => SortedEntries().ConvertAll(key => key.source);
+
+        List<AnalysisSort.Key> SortedEntries()
         {
             var entries = new List<CompareSource>(runs.Count + batches.Count);
             foreach (var run in runs) entries.Add(CompareSource.Of(run));
             foreach (var batch in batches) entries.Add(CompareSource.Of(batch));
-            entries.Sort((a, b) => FinishedAt(b).CompareTo(FinishedAt(a)));
-            return entries;
+            return AnalysisSort.Sort(entries, sortOrder);
         }
-
-        static DateTime FinishedAt(CompareSource source) => source.single != null ? source.single.FinishedAt : source.batch.FinishedAt;
 
         void SelectBatch(BatchResult batch)
         {
@@ -199,14 +204,26 @@ namespace RobotVacuum.LevelEditor
 
             var side = Ui.Div(body, "le-analysis__list");
             BuildCompareBar(side);
+            BuildSortBar(side);
 
             var list = new ScrollView(ScrollViewMode.Vertical);
             list.AddToClassList("le-analysis__scroll");
             list.horizontalScrollerVisibility = ScrollerVisibility.Hidden;
             side.Add(list);
 
-            foreach (var entry in Entries())
-                list.Add(entry.batch != null ? BuildBatchRow(entry.batch) : BuildRunRow(entry.single));
+            var entries = SortedEntries();
+            for (int i = 0; i < entries.Count; i++)
+            {
+                var entry = entries[i];
+                string group = entry.Group(sortOrder);
+                if (group != null && (i == 0 || !SameGroup(entries[i - 1].Group(sortOrder), group)))
+                {
+                    int count = 0;
+                    for (int j = i; j < entries.Count && SameGroup(entries[j].Group(sortOrder), group); j++) count++;
+                    Ui.Text(list, $"{group} · {count}", "le-analysis__group");
+                }
+                list.Add(entry.source.batch != null ? BuildBatchRow(entry.source.batch, entry) : BuildRunRow(entry.source.single, entry));
+            }
 
             var detail = new ScrollView(ScrollViewMode.Vertical);
             detail.AddToClassList("le-analysis__detail");
@@ -220,6 +237,46 @@ namespace RobotVacuum.LevelEditor
         }
 
         // ---------------------------------------------------------------- list
+
+        /// <summary>"Sort by" above the list: newest, oldest, house plan, algorithm, coverage, run time, battery or source.</summary>
+        void BuildSortBar(VisualElement side)
+        {
+            var bar = Ui.Div(side, "le-analysis__sort");
+            Ui.Text(bar, "Sort by", "le-analysis__sort-label");
+            var labels = new List<string>();
+            foreach (var order in AnalysisSort.Orders) labels.Add(AnalysisSort.Label(order));
+            var choice = new DropdownField(labels, Math.Max(0, IndexOf(sortOrder)));
+            choice.AddToClassList("le-analysis__sort-choice");
+            bar.Add(choice);
+            Ui.Tooltip(choice, "A batch sorts by its best algorithm: the one with the highest mean coverage, whose number its row shows");
+            choice.RegisterValueChangedCallback(_ =>
+            {
+                if (choice.index < 0 || AnalysisSort.Orders[choice.index] == sortOrder) return;
+                sortOrder = AnalysisSort.Orders[choice.index];
+                Rebuild();
+            });
+        }
+
+        // House plans and algorithms sort ignoring case, so "Ranch house" and "ranch house" share one heading.
+        static bool SameGroup(string a, string b) => string.Equals(a, b, StringComparison.CurrentCultureIgnoreCase);
+
+        static int IndexOf(AnalysisSortOrder order)
+        {
+            for (int i = 0; i < AnalysisSort.Orders.Count; i++)
+                if (AnalysisSort.Orders[i] == order) return i;
+            return -1;
+        }
+
+        /// <summary>The number on the right of a row: what the list is sorted by when that's run time or battery, else coverage.</summary>
+        static void RowValue(VisualElement row, AnalysisSort.Key key)
+        {
+            if (sortOrder == AnalysisSortOrder.RunTime && !double.IsNaN(key.seconds))
+                Ui.Text(row, VacuumSettings.FormatDuration((float)key.seconds), "le-run-row__value");
+            else if (sortOrder == AnalysisSortOrder.BatteryUsed && !double.IsNaN(key.battery))
+                Ui.Text(row, $"{key.battery:0} units", "le-run-row__value");
+            else if (!double.IsNaN(key.coverage))
+                Ui.Text(row, $"{key.coverage:0.0}%", $"le-run-row__value le-tone-text--{CoverageTone((float)key.coverage)}");
+        }
 
         /// <summary>The bar above the list: which floor plan is being compared, how much is ticked, and Compare.</summary>
         void BuildCompareBar(VisualElement side)
@@ -296,7 +353,7 @@ namespace RobotVacuum.LevelEditor
             return box;
         }
 
-        VisualElement BuildRunRow(RunReport run)
+        VisualElement BuildRunRow(RunReport run, AnalysisSort.Key key)
         {
             var row = Ui.Div(null, "le-run-row");
             if (!comparing && run == selectedRun) row.AddToClassList("le-run-row--selected");
@@ -306,7 +363,7 @@ namespace RobotVacuum.LevelEditor
             Ui.Text(text, run.levelName, "le-run-row__title");
             Ui.Text(text, $"{run.AlgorithmName} · {VacuumSettings.FormatDuration(run.durationSeconds)} · {FormatWhen(run.FinishedAt)}",
                 "le-run-row__meta");
-            Ui.Text(row, $"{run.coveragePercent:0.0}%", $"le-run-row__value le-tone-text--{CoverageTone(run.coveragePercent)}");
+            RowValue(row, key);
 
             row.AddManipulator(new Clickable(() =>
             {
@@ -318,7 +375,7 @@ namespace RobotVacuum.LevelEditor
             return row;
         }
 
-        VisualElement BuildBatchRow(BatchResult batch)
+        VisualElement BuildBatchRow(BatchResult batch, AnalysisSort.Key key)
         {
             var row = Ui.Div(null, "le-run-row le-run-row--batch");
             if (!comparing && batch == selectedBatch) row.AddToClassList("le-run-row--selected");
@@ -333,9 +390,7 @@ namespace RobotVacuum.LevelEditor
             Ui.Text(text, batch.Title, "le-run-row__title");
             Ui.Text(text, (batch.IsImported ? $"{batch.levelName} · {batch.configuration} · " : string.Empty) +
                           $"{summaries.Count} algorithm(s) · {batch.trials.Count} runs · {FormatWhen(batch.FinishedAt)}", "le-run-row__meta");
-            if (summaries.Count > 0)
-                Ui.Text(row, $"{summaries[0].coverage.mean:0.0}%",
-                    $"le-run-row__value le-tone-text--{CoverageTone((float)summaries[0].coverage.mean)}");
+            RowValue(row, key);
 
             row.AddManipulator(new Clickable(() =>
             {
@@ -1456,13 +1511,22 @@ namespace RobotVacuum.LevelEditor
             RegisterCallback<GeometryChangedEvent>(_ => PlaceTicks());
         }
 
-        static IReadOnlyList<float> BatteryPercent(RunReport run, RunReplay replay)
+        internal static IReadOnlyList<float> BatteryPercent(RunReport run, RunReplay replay)
         {
-            float capacity = run.vacuum != null ? run.vacuum.batteryCapacity : 0f;
-            if (replay == null || replay.battery.Count < 2 || capacity <= 0f) return null;
+            if (replay == null || replay.battery.Count < 2) return null;
+
+            // Each sample against the capacity at that moment: the simulator's bar can change it mid-run. Older replays
+            // only have the run's final capacity.
+            float finalCapacity = run.vacuum != null ? run.vacuum.batteryCapacity : 0f;
+            bool perSample = replay.batteryCapacity != null && replay.batteryCapacity.Count == replay.battery.Count;
+            if (!perSample && finalCapacity <= 0f) return null;
 
             var percent = new List<float>(replay.battery.Count);
-            foreach (float charge in replay.battery) percent.Add(Mathf.Clamp(charge / capacity * 100f, 0f, 100f));
+            for (int i = 0; i < replay.battery.Count; i++)
+            {
+                float capacity = perSample && replay.batteryCapacity[i] > 0f ? replay.batteryCapacity[i] : finalCapacity;
+                percent.Add(capacity > 0f ? Mathf.Clamp(replay.battery[i] / capacity * 100f, 0f, 100f) : 0f);
+            }
             return percent;
         }
 

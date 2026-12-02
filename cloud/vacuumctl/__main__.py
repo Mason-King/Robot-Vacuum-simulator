@@ -7,6 +7,9 @@ Typical use
   python -m vacuumctl local    examples/campaign.example.json --exe "C:/.../Robot vacuum simulator.exe" --processes 4
   python -m vacuumctl run      examples/campaign.example.json --nodes 8      # provision, run, fetch, tear down
 
+When local, run or fetch finishes, vacuumctl offers to open the results in the simulator (--open-app opens them
+without asking, --no-app skips the question; --app picks the desktop app).
+
 Account, region, resource prefix, network and compute limits come from the cloud connection file that the
 simulator's Network Settings page edits (see `connection path`). A command-line flag overrides the file for one command.
 """
@@ -20,10 +23,16 @@ import traceback
 
 from . import __version__
 from . import campaign as campaigns
+from . import app_launch
 from . import connection as connections
 from .errors import plain_error
 
 DEFAULT_PROJECT = "robot-vacuum-sim"
+
+
+def results_folder(out, results):
+    """Where local / run / fetch wrote a campaign: <out>/<campaignId>."""
+    return os.path.abspath(os.path.join(out, results["campaignId"]))
 
 
 def main(argv=None):
@@ -39,6 +48,8 @@ def main(argv=None):
     p.add_argument("campaign")
     p.add_argument("--nodes", type=int)
     p.add_argument("--write", help="also save the expanded job file here")
+    p.add_argument("--exe", help="also have this simulator executable check the job (-validateOnly): compiles carried "
+                                 "algorithm code and makes every check a node makes")
 
     p = sub.add_parser("local", help="run a campaign headless on this computer")
     p.add_argument("campaign")
@@ -46,6 +57,7 @@ def main(argv=None):
     p.add_argument("--out", default="local-results")
     p.add_argument("--processes", type=int, default=1, help="parallel simulator processes")
     p.add_argument("--no-open", action="store_true", help="don't open the HTML report in the browser")
+    app_launch.add_arguments(p)
 
     p = sub.add_parser("compare", help="check two run folders hold identical results (AT-2.17-1)")
     p.add_argument("run_folder_a")
@@ -122,6 +134,7 @@ def main(argv=None):
     p.add_argument("--deadline-minutes", type=float, default=0, help="cancel whatever is still running after this long")
     p.add_argument("--poll", type=int, default=30)
     p.add_argument("--no-open", action="store_true", help="don't open the HTML report in the browser")
+    app_launch.add_arguments(p)
     compute_args(p)
 
     for name, text in (("status", "progress of a campaign"), ("cancel", "stop a campaign"),
@@ -138,10 +151,15 @@ def main(argv=None):
     p.add_argument("--out", default="cloud-results")
     p.add_argument("--all-files", action="store_true")
     p.add_argument("--no-open", action="store_true")
+    app_launch.add_arguments(p)
 
     p = sub.add_parser("report", help="(re)build report.html from a campaign_results.json and open it (no AWS needed)")
     p.add_argument("results", help="campaign_results.json, or the folder holding it")
     p.add_argument("--no-open", action="store_true")
+
+    p = sub.add_parser("open", help="open a finished campaign's results in the simulator (no AWS needed)")
+    p.add_argument("results", help="the campaign folder (holding campaign_results.json), or that file")
+    p.add_argument("--app", help="the simulator desktop app (default: $VACUUMCTL_APP, else this repository's Windows build)")
 
     p = sub.add_parser("logs", help="tail a node's log from CloudWatch")
     p.add_argument("campaign_id")
@@ -155,6 +173,15 @@ def main(argv=None):
                                                        "without it you are asked to type it")
 
     args = parser.parse_args(argv)
+
+    # A Windows console may not be able to show every character of a floor plan or room name: show a stand-in rather
+    # than stop with an encoding error.
+    for stream in (sys.stdout, sys.stderr):
+        if hasattr(stream, "reconfigure"):
+            try:
+                stream.reconfigure(errors="replace")
+            except (ValueError, OSError):
+                pass
 
     try:
         return dispatch(args)
@@ -185,6 +212,11 @@ def main(argv=None):
         _log_failure(plain_error(error, getattr(args, "profile", None)), with_traceback=True)
         print(f"Details: {aws_ops.log_file()}", file=sys.stderr)
         return 1
+
+
+def print_warnings(job):
+    for warning in campaigns.warnings(job):
+        print(f"Warning: {warning}")
 
 
 def network_args(p):
@@ -312,8 +344,15 @@ def log_path(args, campaign_id=None):
 def dispatch(args):
     if args.command == "validate":
         job = campaigns.prepare(args.campaign, shard_count=args.nodes)
+        if args.exe:
+            from .local import check_with_simulator
+            check_with_simulator(job, args.exe)
         print(f"OK: \"{job['campaignName']}\" - {len(job['floorPlans'])} floor plan(s), {len(job['configurations'])} "
               f"configuration(s), {len(job['runs'])} run(s) on {job['execution']['shardCount']} node(s).")
+        print_warnings(job)
+        if job.get("algorithmSources") and not args.exe:
+            print("Note: carried algorithm code is compiled and checked by the simulator, not here. Add --exe <simulator> "
+                  "to check it now.")
         if args.write:
             campaigns.save(job, args.write)
             print(f"Expanded job file written to {args.write}")
@@ -322,12 +361,20 @@ def dispatch(args):
     if args.command == "local":
         from .local import run_local
         results = run_local(args.campaign, args.exe, args.out, args.processes, open_report=not args.no_open)
+        app_launch.offer(results_folder(args.out, results), args.open_app, args.app, exe=args.exe)
         return 0 if not results["totals"]["missingRuns"] else 1
 
     if args.command == "report":
         from .report import write_report
         write_report(args.results, open_browser=not args.no_open)
         return 0
+
+    if args.command == "open":
+        folder = os.path.dirname(args.results) if os.path.isfile(args.results) else args.results
+        if not os.path.isfile(os.path.join(folder, "campaign_results.json")):
+            print(f"No campaign_results.json in {os.path.abspath(folder)}.", file=sys.stderr)
+            return 2
+        return 0 if app_launch.offer(folder, app_launch.ALWAYS, args.app) else 1
 
     if args.command == "compare":
         from .local import compare_runs
@@ -431,6 +478,7 @@ def dispatch(args):
                     "this campaign's data; `python -m vacuumctl up` reopens it to any campaign. Tear down with: python -m vacuumctl down")
             else:
                 cloud.down()
+        app_launch.offer(results_folder(args.out, results), args.open_app, args.app)
         return 0 if not results["totals"]["missingRuns"] else 1
     elif args.command == "status":
         cloud.status(args.campaign_id)
@@ -438,6 +486,7 @@ def dispatch(args):
         cloud.wait(args.campaign_id, args.poll)
     elif args.command == "fetch":
         cloud.fetch(args.campaign_id, os.path.join(args.out, args.campaign_id), args.all_files, open_report=not args.no_open)
+        app_launch.offer(os.path.join(args.out, args.campaign_id), args.open_app, args.app)
     elif args.command == "cancel":
         cloud.cancel(args.campaign_id)
     elif args.command == "retry":

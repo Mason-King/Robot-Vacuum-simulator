@@ -395,6 +395,26 @@ namespace RobotVacuum.Tests
         }
 
         [Test]
+        public void AFailedDownload_LeavesNoPartFileBehind()
+        {
+            var paired = PairClient("client-a");
+            using (var client = ConnectClient("client-a", paired.key))
+            {
+                client.Submit(Submit("job-1", 3, 0, 2), JobBytes());
+                jobs.Tick();
+                launcher.FinishAll();
+                jobs.Tick();
+                launcher.FinishAll();
+                jobs.Tick();
+
+                string local = Path.Combine(root, "downloaded", "missing.json");
+                Assert.Catch(() => client.Download("job-1", 2, "runs/run-2/missing.json", local));
+                Assert.IsFalse(File.Exists(local + ".part"), "no half-written .part file");
+                Assert.IsFalse(File.Exists(local));
+            }
+        }
+
+        [Test]
         public void AnInvalidJob_IsRejected_WithTheValidatorsReasons()
         {
             launcher.rejectWith = new List<string> { "configurations[0]: battery capacity must be positive." };

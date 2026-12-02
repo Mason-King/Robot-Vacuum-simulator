@@ -66,8 +66,9 @@ namespace RobotVacuum.LevelEditor
             }
 
             var runsByLevel = new Dictionary<string, List<RunReport>>();
+            var batches = BatchArchive.LoadAll(); // first: it moves batch trials out of the history, so none is counted twice
             var allRuns = RunHistory.LoadAll();
-            foreach (var batch in BatchArchive.LoadAll()) allRuns.AddRange(batch.Reports());
+            foreach (var batch in batches) allRuns.AddRange(batch.Reports());
             foreach (var run in allRuns)
             {
                 if (string.IsNullOrEmpty(run.levelPath)) continue;

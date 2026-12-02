@@ -197,10 +197,10 @@ namespace CarryTest
             File.WriteAllText(Path.Combine(campaign, "manifest.json"), "{ \"transport\": \"network\", \"campaignId\": \"net-1\" }");
             File.WriteAllText(Path.Combine(campaign, CampaignImport.ResultsFileName), JsonUtility.ToJson(NetworkResultsFile.FromShards(campaign, "net-1", "LAN batch", 2)));
 
-            string history = Path.Combine(root, "history.json");
-            var result = CampaignImport.Import(campaign, history, Path.Combine(root, "Runs"));
+            string batches = Path.Combine(root, "Batches");
+            var result = CampaignImport.Import(campaign, batches, Path.Combine(root, "history.json"));
             Assert.AreEqual(2, result.imported, string.Join("\n", result.problems));
-            var runs = RunHistory.LoadAll(history);
+            var runs = BatchArchive.LoadAll(batches).SelectMany(b => b.Reports()).ToList();
             Assert.IsTrue(runs.TrueForAll(r => r.source == "network" && r.SourceLabel == "Network" && r.campaignName == "LAN batch"));
             Assert.AreEqual(41f, runs.Single(r => r.trial == 1).coveragePercent, 1e-4f, "details come from the run's summary.json");
             Assert.AreEqual("Network", CampaignImport.Find(new[] { root }, runs).Single().SourceLabel);
@@ -283,7 +283,7 @@ namespace CarryTest
 
         NetworkCampaign Start(HeadlessJob job, params PairedWorker[] workers) =>
             NetworkCampaign.StartInternal(job, workers.Select(w => new CampaignTarget { worker = w }).ToList(),
-                Path.Combine(root, "campaigns"), null, 1, withRunner: false, Path.Combine(root, "history.json"), Path.Combine(root, "Runs"));
+                Path.Combine(root, "campaigns"), null, 1, withRunner: false, Path.Combine(root, "history.json"), Path.Combine(root, "Batches"));
 
         static void WaitFor(NetworkCampaign campaign, int seconds = 60)
         {
@@ -308,7 +308,7 @@ namespace CarryTest
             Assert.AreEqual(6, campaign.Imported.imported);
             CollectionAssert.AreEquivalent(new[] { 0, 1 }, a.simulator.shardsStarted, "2 slots, 2 shards");
             CollectionAssert.AreEquivalent(new[] { 2 }, b.simulator.shardsStarted);
-            var runs = RunHistory.LoadAll(Path.Combine(root, "history.json"));
+            var runs = BatchArchive.LoadAll(Path.Combine(root, "Batches")).SelectMany(b => b.Reports()).ToList();
             Assert.AreEqual(6, runs.Count);
             Assert.IsTrue(runs.TrueForAll(r => r.SourceLabel == "Network"));
 

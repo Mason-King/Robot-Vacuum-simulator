@@ -49,8 +49,8 @@ namespace RobotVacuum.Sim
         }
 
         /// <summary>
-        /// How much faster than real time a headless run plays. The physics stepping mechanism is still to be
-        /// chosen by testing the final product (SDD 2.5); this is the value the earlier headless path used.
+        /// The time scale of a drawn batch (Unity's largest). A headless run is not tied to the wall clock at all: it
+        /// plays unpaced (<see cref="SimulationSpeed.ApplyUnpaced"/>), as fast as the machine steps it (SDD 2.5).
         /// </summary>
         public const float HeadlessTimeScale = 100f;
 
@@ -288,6 +288,7 @@ namespace RobotVacuum.Sim
             EndIfNotEnded(RunStopEvent_Back);
             TearDownRunner();
 
+            SimulationSpeed.StopUnpaced();
             Time.timeScale = savedTimeScale;
             Time.maximumDeltaTime = savedMaximumDeltaTime;
             State = Phase.Closed;
@@ -338,7 +339,7 @@ namespace RobotVacuum.Sim
                 clock = Runner.Root.AddComponent<SessionClock>();
                 clock.Bind(this);
 
-                if (Headless) SimulationSpeed.Apply(HeadlessTimeScale, savedMaximumDeltaTime);
+                if (Headless) SimulationSpeed.ApplyUnpaced(savedMaximumDeltaTime);
 
                 if (!Headless)
                     Debug.Log($"Run started: {Control.AlgorithmCatalog.NameOf(Settings.algorithmId)}, seed {Settings.seed}, time limit " +
@@ -721,6 +722,7 @@ namespace RobotVacuum.Sim
 
             clock = null;
             Runner = null;
+            SimulationSpeed.StopUnpaced();
             Time.timeScale = savedTimeScale;
             Time.maximumDeltaTime = savedMaximumDeltaTime;
             State = Phase.Closed;
@@ -750,7 +752,7 @@ namespace RobotVacuum.Sim
 
             void FixedUpdate() => session?.Step(Time.fixedDeltaTime);
 
-            void Update() => session?.Tick(Time.unscaledDeltaTime);
+            void Update() => session?.Tick(SimulationSpeed.RealDeltaTime);
 
             void OnDestroy()
             {
