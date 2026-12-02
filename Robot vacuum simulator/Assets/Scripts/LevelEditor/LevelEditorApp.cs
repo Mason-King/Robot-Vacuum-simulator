@@ -167,7 +167,6 @@ namespace RobotVacuum.LevelEditor
         void Start()
         {
             if (palette == null) runtimePalette = FloorPalette.CreateDefault();
-            LevelLibrary.SeedOnFirstLaunch();
 
             CreatePanel();
 
@@ -209,7 +208,7 @@ namespace RobotVacuum.LevelEditor
             library.NewRequested += ShowNewLevelMenu;
             library.CardMenuRequested += ShowCardMenu;
             library.HomeRequested += () => SimLauncher.OpenStartScreen();
-            library.ImportRequested += ImportLevels;
+            library.ImportRequested += ShowImportMenu;
 
             // Keyboard events go to the focused element, or the panel root when nothing has focus,
             // so listen on the panel root during trickle-down to see both.
@@ -320,6 +319,35 @@ namespace RobotVacuum.LevelEditor
             catch (Exception exception)
             {
                 overlay.Toast($"Couldn't export: {exception.Message}");
+            }
+        }
+
+        /// <summary>Import offers the furnished sample houses first, then floor plan files.</summary>
+        void ShowImportMenu(VisualElement anchor)
+        {
+            var entries = new List<MenuEntry> { MenuEntry.Heading("SAMPLE HOUSES") };
+            foreach (var plan in SampleLevels.HousePlans)
+            {
+                var captured = plan;
+                entries.Add(MenuEntry.Item(captured.Name, () => ImportHousePlan(captured), IconKind.Grid));
+            }
+
+            entries.Add(MenuEntry.Separator());
+            entries.Add(MenuEntry.Item("From a file…", ImportLevels, IconKind.Plus));
+            overlay.ShowMenuBelow(anchor, entries);
+        }
+
+        void ImportHousePlan(SampleLevels.HousePlan plan)
+        {
+            try
+            {
+                var entry = LevelLibrary.AddHousePlan(plan);
+                library.Refresh();
+                overlay.Toast($"Added {entry.level.name} to your floor plans. {plan.Description}.", "Open", () => OpenLevel(entry.path));
+            }
+            catch (Exception exception)
+            {
+                ReportError("Couldn't add the sample house", exception);
             }
         }
 
@@ -1300,8 +1328,10 @@ namespace RobotVacuum.LevelEditor
             };
             panel.Add(units);
 
-            AddVacuumSetting(panel, "Drive speed", 0.05f, 2f, settings.driveSpeed, settings.FormatSpeed, v => settings.driveSpeed = v);
-            AddVacuumSetting(panel, "Reverse speed", 0.05f, 1.5f, settings.reverseSpeed, settings.FormatSpeed, v => settings.reverseSpeed = v);
+            AddVacuumSetting(panel, "Drive speed", 0.05f, 2f, settings.driveSpeed, settings.FormatSpeed, v => settings.driveSpeed = v)
+                .InputScale = Ui.LengthInputScale;
+            AddVacuumSetting(panel, "Reverse speed", 0.05f, 1.5f, settings.reverseSpeed, settings.FormatSpeed, v => settings.reverseSpeed = v)
+                .InputScale = Ui.LengthInputScale;
             AddVacuumSetting(panel, "Turn speed", 30f, 720f, settings.turnSpeed, v => $"{v:0} °/s", v => settings.turnSpeed = v);
             AddVacuumSetting(panel, "Battery capacity", 10f, Battery.MaxCapacity, settings.batteryCapacity, VacuumSettings.FormatCapacity,
                 v => settings.batteryCapacity = v);
@@ -1310,12 +1340,12 @@ namespace RobotVacuum.LevelEditor
             return panel;
         }
 
-        void AddVacuumSetting(VisualElement parent, string label, float min, float max, float value,
+        ValueSlider AddVacuumSetting(VisualElement parent, string label, float min, float max, float value,
             Func<float, string> format, Action<float> store)
         {
             Ui.Text(parent, label, "le-field-label");
 
-            var slider = new ValueSlider(min, max, value, format, true);
+            var slider = new ValueSlider(min, max, value, format, true) { Label = label };
             slider.ValueChanged += next =>
             {
                 store(next);
@@ -1323,6 +1353,7 @@ namespace RobotVacuum.LevelEditor
                 if (run != null) VacuumConfig.ApplyTo(run.Robot, run.Battery);
             };
             parent.Add(slider);
+            return slider;
         }
     }
 

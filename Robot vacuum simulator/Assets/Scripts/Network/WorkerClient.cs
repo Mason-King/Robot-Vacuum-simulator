@@ -242,16 +242,25 @@ namespace RobotVacuum.Network
         {
             Directory.CreateDirectory(Path.GetDirectoryName(localPath) ?? ".");
             string temp = localPath + ".part";
-            using (var file = new FileStream(temp, FileMode.Create, FileAccess.Write))
+            try
             {
-                long offset = 0, total;
-                do
+                using (var file = new FileStream(temp, FileMode.Create, FileAccess.Write))
                 {
-                    byte[] data = ReadChunk(jobId, shardIndex, path, offset, WorkerProtocol.MaxChunkBytes, out total);
-                    if (data.Length == 0 && offset < total) throw new WorkerException($"{path} stopped short on the worker.");
-                    file.Write(data, 0, data.Length);
-                    offset += data.Length;
-                } while (offset < total);
+                    long offset = 0, total;
+                    do
+                    {
+                        byte[] data = ReadChunk(jobId, shardIndex, path, offset, WorkerProtocol.MaxChunkBytes, out total);
+                        if (data.Length == 0 && offset < total) throw new WorkerException($"{path} stopped short on the worker.");
+                        file.Write(data, 0, data.Length);
+                        offset += data.Length;
+                    } while (offset < total);
+                }
+            }
+            catch
+            {
+                // A download that fails part-way leaves nothing behind; the next sync tries the file again.
+                try { if (File.Exists(temp)) File.Delete(temp); } catch (IOException) { }
+                throw;
             }
             if (File.Exists(localPath)) File.Delete(localPath);
             File.Move(temp, localPath);

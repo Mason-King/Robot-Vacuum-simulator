@@ -789,7 +789,7 @@ namespace RobotVacuum.LevelEditor
                 blocksVacuum = Obstacle.DefaultBlocks(kind),
             };
             if (kind == ObstacleKind.Counter &&
-                TryFitCounterToWall(obstacle, out Vector2 counterCenter, out float counterRotation))
+                TryFitCounterToWall(obstacle, obstacle.center, out Vector2 counterCenter, out float counterRotation))
             {
                 obstacle.center = counterCenter;
                 obstacle.rotation = counterRotation;
@@ -931,7 +931,7 @@ namespace RobotVacuum.LevelEditor
             {
                 var candidate = obstacle.Clone();
                 candidate.center = center;
-                if (TryFitCounterToWall(candidate, out Vector2 fittedCenter, out float fittedRotation))
+                if (TryFitCounterToWall(candidate, obstacle.center, out Vector2 fittedCenter, out float fittedRotation))
                 {
                     center = fittedCenter;
                     rotation = fittedRotation;
@@ -1088,7 +1088,13 @@ namespace RobotVacuum.LevelEditor
             return bestCenter;
         }
 
-        bool TryFitCounterToWall(Obstacle counter, out Vector2 center, out float rotation)
+        /// <summary>
+        /// Turns a counter's long side along the nearest wall and puts its back edge flush against the wall's face.
+        /// A counter dropped on the wall's centerline goes to the side <paramref name="preferredCenter"/> is on (where a
+        /// drag started), as other furniture does; with no side to go by, to the side with floor, else the left of the
+        /// wall as drawn.
+        /// </summary>
+        bool TryFitCounterToWall(Obstacle counter, Vector2 preferredCenter, out Vector2 center, out float rotation)
         {
             center = counter.center;
             rotation = counter.rotation;
@@ -1131,13 +1137,18 @@ namespace RobotVacuum.LevelEditor
                 if (alongWall < -halfLength || alongWall > wallLength + halfLength) continue;
 
                 float side;
-                if (Mathf.Abs(centerSide) < 1e-4f)
+                float preferredSide = Vector2.Dot(preferredCenter - wall.a, wallNormal);
+                if (Mathf.Abs(centerSide) < 1e-4f && Mathf.Abs(preferredSide) >= 1e-4f)
+                {
+                    side = Mathf.Sign(preferredSide);
+                }
+                else if (Mathf.Abs(centerSide) < 1e-4f)
                 {
                     bool positiveSideHasFloor = Level.RoomIndexAt(counter.center + wallNormal * 0.1f) >= 0;
                     bool negativeSideHasFloor = Level.RoomIndexAt(counter.center - wallNormal * 0.1f) >= 0;
                     side = positiveSideHasFloor != negativeSideHasFloor
                         ? (positiveSideHasFloor ? 1f : -1f)
-                        : -1f;
+                        : 1f;
                 }
                 else
                 {

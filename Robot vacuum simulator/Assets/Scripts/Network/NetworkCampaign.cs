@@ -529,6 +529,8 @@ namespace RobotVacuum.Network
             foreach (var file in list.files)
             {
                 if (file.path.EndsWith(".tmp", StringComparison.OrdinalIgnoreCase) || file.path.EndsWith(".part", StringComparison.OrdinalIgnoreCase)) continue;
+                // The worker's job holds its lock file open with no sharing, so it can't be read, and it isn't a result.
+                if (Path.GetFileName(file.path) == HeadlessJobRunner.LockFileName) continue;
                 if (!WorkerJobs.TryResolveInsideOrNew(folder, file.path, out string local)) continue; // never write outside the campaign (4.8)
 
                 long have = File.Exists(local) ? new FileInfo(local).Length : -1;

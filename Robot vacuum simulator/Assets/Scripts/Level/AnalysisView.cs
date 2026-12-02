@@ -1452,13 +1452,22 @@ namespace RobotVacuum.LevelEditor
             RegisterCallback<GeometryChangedEvent>(_ => PlaceTicks());
         }
 
-        static IReadOnlyList<float> BatteryPercent(RunReport run, RunReplay replay)
+        internal static IReadOnlyList<float> BatteryPercent(RunReport run, RunReplay replay)
         {
-            float capacity = run.vacuum != null ? run.vacuum.batteryCapacity : 0f;
-            if (replay == null || replay.battery.Count < 2 || capacity <= 0f) return null;
+            if (replay == null || replay.battery.Count < 2) return null;
+
+            // Each sample against the capacity at that moment: the simulator's bar can change it mid-run. Older replays
+            // only have the run's final capacity.
+            float finalCapacity = run.vacuum != null ? run.vacuum.batteryCapacity : 0f;
+            bool perSample = replay.batteryCapacity != null && replay.batteryCapacity.Count == replay.battery.Count;
+            if (!perSample && finalCapacity <= 0f) return null;
 
             var percent = new List<float>(replay.battery.Count);
-            foreach (float charge in replay.battery) percent.Add(Mathf.Clamp(charge / capacity * 100f, 0f, 100f));
+            for (int i = 0; i < replay.battery.Count; i++)
+            {
+                float capacity = perSample && replay.batteryCapacity[i] > 0f ? replay.batteryCapacity[i] : finalCapacity;
+                percent.Add(capacity > 0f ? Mathf.Clamp(replay.battery[i] / capacity * 100f, 0f, 100f) : 0f);
+            }
             return percent;
         }
 

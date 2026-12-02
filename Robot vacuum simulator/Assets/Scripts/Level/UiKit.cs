@@ -150,6 +150,12 @@ namespace RobotVacuum.LevelEditor
 
         static bool Feet => SimConfig.UseFeet;
 
+        /// <summary>What a metre is in the chosen units (ft or m): the number box of a length or speed slider shows this.</summary>
+        public static float LengthInputScale => Feet ? FeetPerMetre : 1f;
+
+        /// <summary>What a metre is in <see cref="FormatSmallLength"/>'s units (in or cm).</summary>
+        public static float SmallLengthInputScale => Feet ? FeetPerMetre * 12f : 100f;
+
         /// <summary>A length in metres, in the chosen units.</summary>
         public static string FormatLength(float metres) => Feet
             ? $"{metres * FeetPerMetre:0.0} ft"
@@ -257,9 +263,30 @@ namespace RobotVacuum.LevelEditor
         float value;
         int pointerId = -1;
 
+        float inputScale = 1f;
+
         public event Action DragStarted;
         public event Action<float> ValueChanged;
         public event Action DragEnded;
+
+        /// <summary>The setting's name, used in the message when a typed value is out of range.</summary>
+        public string Label { get; set; }
+
+        /// <summary>
+        /// Display units per stored unit for the number box, so it shows and takes what the read-out shows: a speed
+        /// stored in m/s is typed in ft/s with <see cref="Ui.LengthInputScale"/> in imperial (1.3.5, C.3).
+        /// </summary>
+        public float InputScale
+        {
+            get => inputScale;
+            set
+            {
+                inputScale = value > 0f ? value : 1f;
+                preciseInput?.SetValueWithoutNotify(InputText(this.value));
+            }
+        }
+
+        string InputText(float stored) => (stored * inputScale).ToString("0.##", CultureInfo.InvariantCulture);
 
         public ValueSlider(float min, float max, float initial, Func<float, string> format, bool showInput = false)
         {
@@ -300,20 +327,33 @@ namespace RobotVacuum.LevelEditor
             fill.style.width = Length.Percent(t * 100f);
             knob.style.left = Length.Percent(t * 100f);
             readout.text = format(value);
-            preciseInput?.SetValueWithoutNotify(value.ToString("0.##", CultureInfo.InvariantCulture));
+            preciseInput?.SetValueWithoutNotify(InputText(value));
         }
 
-        void ApplyTypedValue(string text)
+        /// <summary>The number box's text.</summary>
+        internal string InputValue => preciseInput?.value;
+
+        /// <summary>What the number box does with typed text (internal for tests).</summary>
+        internal void ApplyTypedValue(string text)
         {
-            if (!float.TryParse(text, NumberStyles.Float, CultureInfo.InvariantCulture, out float next))
+            if (!float.TryParse(text, NumberStyles.Float, CultureInfo.InvariantCulture, out float typed))
             {
-                preciseInput.SetValueWithoutNotify(value.ToString("0.##", CultureInfo.InvariantCulture));
+                preciseInput.SetValueWithoutNotify(InputText(value));
                 return;
             }
 
+            float next = typed / inputScale;
             float previous = value;
             float clamped = Mathf.Clamp(next, min, max);
             SetValueWithoutNotify(clamped);
+            // Out of range: say so rather than change the number without a word (1.7.8, C.2). A typed value that only
+            // rounds outside the range (the box shows two decimals) isn't worth a message.
+            if (Mathf.Abs(clamped - next) > 1e-3f * Mathf.Max(1f, Mathf.Abs(max - min)))
+            {
+                string name = string.IsNullOrEmpty(Label) ? "That value" : Label;
+                OverlayLayer.Current?.Toast($"{name} can be {format(min)} to {format(max)}, so {typed.ToString("0.##", CultureInfo.InvariantCulture)} " +
+                                            $"was changed to {format(clamped)}.", durationMs: 6000);
+            }
             if (!Mathf.Approximately(clamped, previous)) ValueChanged?.Invoke(clamped);
         }
 

@@ -37,7 +37,6 @@ namespace RobotVacuum.LevelEditor
         void Start()
         {
             if (palette == null) runtimePalette = FloorPalette.CreateDefault();
-            LevelLibrary.SeedOnFirstLaunch();
 
             var root = UiPanel.Create(transform, "Start Screen UI", uiScale, out panelSettings);
             app = Ui.Div(root, "le-app");
@@ -153,8 +152,11 @@ namespace RobotVacuum.LevelEditor
             Ui.Text(hero, "Configure the vacuum, draw a floor plan, run it and compare how well each algorithm cleans.", "le-start__text");
 
             int levels = LevelLibrary.LoadAll().Count;
+            // Batches first: loading them moves batch trials still in the run history (a network or cloud campaign
+            // just imported) into batch files, so counting the history first would count those trials twice.
+            var batches = BatchArchive.LoadAll();
             int runs = RunHistory.LoadAll().Count;
-            foreach (var batch in BatchArchive.LoadAll()) runs += batch.trials.Count;
+            foreach (var batch in batches) runs += batch.trials.Count;
 
             var steps = Ui.Div(body, "le-start__steps");
             BuildStep(steps, 1, IconKind.Sliders, "Configuration",

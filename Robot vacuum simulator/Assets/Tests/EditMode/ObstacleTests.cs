@@ -568,12 +568,13 @@ namespace RobotVacuum.Tests
         {
             session.AddObstacle(Vector2.zero, Vector2.one);
 
+            // 2 m long: turned upright in the 4 × 3 m room it still clears the walls (a turn into a wall is refused).
             session.Checkpoint("Resize Furniture");
-            session.SetObstacleSizeLive(0, new Vector2(3f, 0f));
+            session.SetObstacleSizeLive(0, new Vector2(2f, 0f));
             session.SetObstacleRotationLive(0, 450f);
             session.Commit();
 
-            TestLevels.AssertNear(new Vector2(3f, Obstacle.MinSize), session.GetObstacle(0).size);
+            TestLevels.AssertNear(new Vector2(2f, Obstacle.MinSize), session.GetObstacle(0).size);
             Assert.AreEqual(90f, session.GetObstacle(0).rotation, 1e-4f);
 
             session.Undo();
@@ -633,8 +634,14 @@ namespace RobotVacuum.Tests
                 a = new Vector2(0f, -1f),
                 b = new Vector2(0f, 1f),
             });
-            session.Level.RobotSpawn = new Vector2(2f, 0f); // keep the vacuum clear so only the wall overlap is critical
-            session.AddObstacle(Vector2.zero, new Vector2(0.5f, 0.5f));
+            session.Level.RobotSpawn = new Vector2(1f, 0f); // keep the vacuum clear so only the wall overlap is critical
+            // The editor refuses to place furniture into a wall, so the overlap arrives as an imported or older plan
+            // would bring it: straight into the level.
+            session.Level.Obstacles.Add(new Obstacle
+            {
+                name = "Cabinet", kind = ObstacleKind.Cabinet, center = Vector2.zero,
+                size = new Vector2(0.5f, 0.5f), blocksVacuum = true,
+            });
 
             var issue = session.Validate().Single(i => i.severity == IssueSeverity.Critical);
 

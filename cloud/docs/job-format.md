@@ -64,7 +64,7 @@ runs of that plan (the failure names the furniture), so the rest of the batch go
 | `campaignId` | generated | Unique ID: 1-128 letters, digits, `.`, `_` or `-`, starting with a letter or digit (it becomes an S3 prefix and an IAM resource name). `vacuumctl` generates `<name>-<UTC time>-<random>`. |
 | `campaignName` | `"Campaign"` | Shown in results. |
 | `description` | | Free text. |
-| `floorTypes` | stock 6 | Floor coverings rooms can use. Empty = Hardwood, Tile, Laminate, Low Carpet, High Carpet, Area Rug with the app's values. Giving any replaces the whole list. |
+| `floorTypes` | stock 6 | Floor coverings rooms can use. Empty = Hardwood, Tile, Low Carpet, High Carpet, Area Rug, Laminate with the app's values, in that order (a room's `floorIndex` counts from 0 in this list, the same as in the app). Giving any replaces the whole list. |
 | `floorPlans` | required | One or more floor plans in the format of `Robot vacuum simulator/Docs/floor-plan-format.md` (an exported floor plan file pasted in as-is). With `vacuumctl` you may instead write `{ "file": "floorplans/x.json" }` (path relative to the campaign file); it is inlined before upload. |
 | `configurations` | one default | Named vacuum + battery + simulation settings. |
 | `algorithmFiles` | | Custom algorithms to carry to the nodes: `.cs` files and folders, relative to the campaign file. `vacuumctl` inlines them into `algorithmSources`. See "Custom algorithms" below. |
@@ -195,6 +195,11 @@ See `examples/slam-custom.example.json` and `examples/algorithms/LongStraights.c
 | `saveExternalModel` | true | Keep each run's `external_model.json` (2-20 MB each). Coverage figures are computed either way. |
 | `saveHeatmapImages` | true | Keep each run's three heatmap PNGs. |
 | `maxRealSecondsPerRun` | 3600 | Wall-clock limit per run; a run over it is stopped and recorded as an error (2.11). 0 = none. |
+
+A node runs its runs one after another in one process. Floor plans without cats give the same result for a run
+whatever node or position it lands in. With cats, a run's result can depend on the runs before it in that process,
+so changing `shardCount` can change individual cat runs (not their validity); see the README's "Known limitation:
+runs with cats".
 
 ## Command line of the headless build
 

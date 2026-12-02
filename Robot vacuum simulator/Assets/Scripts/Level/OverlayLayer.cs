@@ -309,6 +309,9 @@ namespace RobotVacuum.LevelEditor
             toastTimer = schedule.Execute(HideToast).StartingIn(durationMs > 0 ? durationMs : ToastDurationMs);
         }
 
+        /// <summary>The last toast's text (for tests).</summary>
+        internal string ToastMessage => toastText.text;
+
         void HideToast()
         {
             toastTimer?.Pause();

@@ -56,39 +56,25 @@ namespace RobotVacuum.LevelEditor
             return entries;
         }
 
-        /// <summary>The floor plan a fresh install starts with, and the empty state's "Run the sample".</summary>
+        /// <summary>
+        /// The plan behind the empty state's "Run the sample", so a run can start with no setup (1.1.2, C.13).
+        /// A fresh install's library starts empty; the furnished house plans are offered from Import.
+        /// </summary>
         public const string SampleName = "Sample apartment";
 
-        /// <summary>Written once the library has been seeded, so a deleted sample stays deleted.</summary>
-        static string SeededMarker => Path.Combine(Application.persistentDataPath, "library-seeded");
-
-        /// <summary>
-        /// On the first launch, puts the Sample apartment in an empty library so a run can start with no
-        /// setup (1.1.2, C.13). Runs once per install: deleting the sample later doesn't bring it back.
-        /// </summary>
-        public static void SeedOnFirstLaunch()
-        {
-            try
-            {
-                if (File.Exists(SeededMarker)) return;
-                bool empty = !Directory.Exists(Folder) || Directory.GetFiles(Folder, "*" + FileExtension).Length == 0;
-                if (empty) CreateSample();
-                File.WriteAllText(SeededMarker, DateTime.UtcNow.ToString("o"));
-            }
-            catch (Exception exception)
-            {
-                Debug.LogWarning($"Level library: could not add the sample floor plan: {exception.Message}");
-            }
-        }
-
         /// <summary>Saves a new copy of the Sample apartment and returns it, ready to run.</summary>
-        public static Entry CreateSample()
+        public static Entry CreateSample() => CreateFromPlan(SampleName, SampleLevels.PopulateApartment, "Created");
+
+        /// <summary>Adds a copy of one of the furnished house plans to the library, as Import does for a file.</summary>
+        public static Entry AddHousePlan(SampleLevels.HousePlan plan) => CreateFromPlan(plan.Name, plan.Populate, "Imported");
+
+        static Entry CreateFromPlan(string name, Action<LevelData> populate, string historyLabel)
         {
             var taken = new List<string>();
             foreach (var entry in LoadAll()) taken.Add(entry.level.name);
 
-            var snapshot = LevelSnapshot.Create(UniqueName(SampleName, taken), SampleLevels.PopulateApartment);
-            string path = Create(snapshot);
+            var snapshot = LevelSnapshot.Create(UniqueName(name, taken), populate);
+            string path = Create(snapshot, historyLabel);
             return new Entry { path = path, level = snapshot, modified = File.GetLastWriteTime(path) };
         }
 

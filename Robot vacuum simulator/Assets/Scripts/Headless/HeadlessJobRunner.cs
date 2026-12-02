@@ -181,7 +181,8 @@ namespace RobotVacuum.Headless
 
         // ---------------------------------------------------------------- output folder
 
-        const string LockFileName = ".headless.lock";
+        /// <summary>Held open while a job writes its output folder; deleted when it closes. Not a result: never copied.</summary>
+        public const string LockFileName = ".headless.lock";
 
         /// <summary>
         /// Resolves and creates the output folder and takes its lock, so a second process given the same folder is refused
@@ -448,7 +449,8 @@ namespace RobotVacuum.Headless
 
             recorder = new RunRecorder(new SimWorld(started), job.campaignId, currentRun.runIndex, headless: true,
                 telemetryIntervalOverride: currentConfig.simulation.telemetryInterval,
-                vacuumOverride: currentConfig.ToVacuumSettings());
+                vacuumOverride: currentConfig.ToVacuumSettings(),
+                jobFloorEfforts: currentConfig.floorEfforts ?? new List<SimConfig.FloorEffort>());
         }
 
         // The session ended the run on its own: battery empty, time cap, or the algorithm failed. The run is

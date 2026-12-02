@@ -221,6 +221,19 @@ class CampaignTests(unittest.TestCase):
         lidar = read_source(os.path.join(root, "Sim", "Sensors", "LidarSensor.cs"))
         self.assertIn(f"DefaultRangeMeters = {sensing['lidarRangeMeters']:g}f", lidar)
 
+    def test_stock_floor_types_match_the_unity_presets_in_order(self):
+        """A room's floorIndex counts into this list, so its order and values must be the app's (2.17)."""
+        palette = read_source(os.path.join(HERE, "..", "..", "Robot vacuum simulator", "Assets", "Scripts", "Level",
+                                           "FloorPalette.cs"))
+        presets = re.findall(r'new Preset \{ name = "([^"]+)",\s*hex = "\w+", speed = ([\d.]+)f, energyCost = ([\d.]+)f, '
+                             r'effort = ([\d.]+)f, soiling = ([\d.]+)f, step = ([\d.]+)f', palette)
+        self.assertTrue(presets, "could not read FloorPalette.DefaultPresets")
+        expected = [{"name": name, "speedMultiplier": float(speed), "energyCostMultiplier": float(energy),
+                     "cleaningEffort": float(effort), "soilingRate": float(soiling), "stepHeight": float(step)}
+                    for name, speed, energy, effort, soiling, step in presets]
+        actual = [{key: floor[key] for key in expected[0]} for floor in c.STOCK_FLOOR_TYPES]
+        self.assertEqual(expected, actual)
+
 
 if __name__ == "__main__":
     unittest.main()

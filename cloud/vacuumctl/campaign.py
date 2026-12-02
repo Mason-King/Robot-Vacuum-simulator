@@ -68,10 +68,10 @@ def vacuum_shape(text):
 STOCK_FLOOR_TYPES = [
     {"name": "Hardwood", "speedMultiplier": 1.00, "energyCostMultiplier": 1.00, "cleaningEffort": 0.8, "soilingRate": 1.0, "stepHeight": 0.000},
     {"name": "Tile", "speedMultiplier": 1.00, "energyCostMultiplier": 0.90, "cleaningEffort": 0.7, "soilingRate": 1.2, "stepHeight": 0.000},
-    {"name": "Laminate", "speedMultiplier": 0.95, "energyCostMultiplier": 1.05, "cleaningEffort": 0.8, "soilingRate": 1.0, "stepHeight": 0.000},
     {"name": "Low Carpet", "speedMultiplier": 0.85, "energyCostMultiplier": 1.35, "cleaningEffort": 1.6, "soilingRate": 1.4, "stepHeight": 0.008},
     {"name": "High Carpet", "speedMultiplier": 0.60, "energyCostMultiplier": 1.80, "cleaningEffort": 2.4, "soilingRate": 1.6, "stepHeight": 0.020},
     {"name": "Area Rug", "speedMultiplier": 0.75, "energyCostMultiplier": 1.55, "cleaningEffort": 2.0, "soilingRate": 1.3, "stepHeight": 0.015},
+    {"name": "Laminate", "speedMultiplier": 0.95, "energyCostMultiplier": 1.05, "cleaningEffort": 0.8, "soilingRate": 1.0, "stepHeight": 0.000},
 ]
 
 FLOOR_TYPE_DEFAULTS = {"speedMultiplier": 1.0, "energyCostMultiplier": 1.0, "cleaningEffort": 1.0, "soilingRate": 1.0, "stepHeight": 0.0}

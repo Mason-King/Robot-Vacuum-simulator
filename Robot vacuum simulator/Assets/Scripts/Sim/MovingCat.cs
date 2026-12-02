@@ -18,6 +18,7 @@ namespace RobotVacuum.Sim
     /// </summary>
     [RequireComponent(typeof(Rigidbody2D))]
     [RequireComponent(typeof(PolygonCollider2D))]
+    [DefaultExecutionOrder(CatHerd.ExecutionOrder)] // an unherded cat steps when a herd would (see CatHerd)
     public sealed class MovingCat : MonoBehaviour
     {
         const float Speed = 0.45f;
