@@ -9,6 +9,13 @@ import unittest
 
 from vacuumctl import campaign as c
 
+
+def read_source(path):
+    """Reads a Unity source file the tests compare against, closing it straight away."""
+    with open(path, encoding="utf-8-sig") as handle:
+        return handle.read()
+
+
 HERE = os.path.dirname(os.path.abspath(__file__))
 EXAMPLE = os.path.join(HERE, "..", "examples", "campaign.example.json")
 
@@ -120,12 +127,12 @@ class CampaignTests(unittest.TestCase):
 
     def test_vacuum_shapes_match_the_unity_source(self):
         root = os.path.join(HERE, "..", "..", "Robot vacuum simulator", "Assets", "Scripts", "Sim")
-        source = open(os.path.join(root, "VacuumShape.cs"), encoding="utf-8-sig").read()
+        source = read_source(os.path.join(root, "VacuumShape.cs"))
         for name in c.VACUUM_SHAPES:
             self.assertIn(f"        {name} = ", source)
         for alias in c._SHAPE_ALIASES:
             self.assertIn(f'case "{alias}":', source)
-        self.assertIn("shape = VacuumShapeKind.Round", open(os.path.join(root, "VacuumSettings.cs"), encoding="utf-8-sig").read())
+        self.assertIn("shape = VacuumShapeKind.Round", read_source(os.path.join(root, "VacuumSettings.cs")))
 
     def test_bad_sensing_values_are_reported(self):
         job = c.normalise(minimal(configurations=[{"sensing": {"noiseScale": 11, "lidarRayCount": 4, "slamCorrectionQuality": "Turbo"}}]))
@@ -173,7 +180,7 @@ class CampaignTests(unittest.TestCase):
 
     def test_builtin_algorithms_match_the_unity_catalog(self):
         root = os.path.join(HERE, "..", "..", "Robot vacuum simulator", "Assets")
-        catalog = open(os.path.join(root, "Scripts", "Sim", "Control", "CleaningAlgorithm.cs"), encoding="utf-8-sig").read()
+        catalog = read_source(os.path.join(root, "Scripts", "Sim", "Control", "CleaningAlgorithm.cs"))
         block = catalog[catalog.index("builtIns ="):]
         block = block[:block.index("};")]
         found = []
@@ -181,7 +188,7 @@ class CampaignTests(unittest.TestCase):
             if ref == "RandomBounceId":
                 algorithm_id = re.search(r'RandomBounceId = "([^"]+)"', catalog).group(1)
             else:
-                source = open(os.path.join(root, "BuiltInAlgorithms", ref.split(".")[0] + ".cs"), encoding="utf-8-sig").read()
+                source = read_source(os.path.join(root, "BuiltInAlgorithms", ref.split(".")[0] + ".cs"))
                 algorithm_id = re.search(r'const string Id = "([^"]+)"', source).group(1)
             found.append((algorithm_id, label, slam == "true"))
         self.assertGreater(len(found), 0, "no built-ins found in CleaningAlgorithm.cs")
@@ -191,8 +198,8 @@ class CampaignTests(unittest.TestCase):
     def test_defaults_match_the_unity_source(self):
         """Guards against the Python and C# defaults drifting apart."""
         root = os.path.join(HERE, "..", "..", "Robot vacuum simulator", "Assets", "Scripts")
-        settings = open(os.path.join(root, "Sim", "VacuumSettings.cs"), encoding="utf-8-sig").read()
-        battery = open(os.path.join(root, "Bot", "Battery.cs"), encoding="utf-8-sig").read()
+        settings = read_source(os.path.join(root, "Sim", "VacuumSettings.cs"))
+        battery = read_source(os.path.join(root, "Bot", "Battery.cs"))
         defaults = c.CONFIGURATION_DEFAULTS
         self.assertIn(f"driveSpeed = {defaults['vacuum']['driveSpeed']}f", settings)
         self.assertIn(f"reverseSpeed = {defaults['vacuum']['reverseSpeed']}f", settings)
@@ -203,7 +210,7 @@ class CampaignTests(unittest.TestCase):
         self.assertIn(f"operatingEnergyPerSecond = {defaults['battery']['operatingEnergyPerSecond']:g}f", battery)
         self.assertIn(f"stalledEnergyPerSecond = {defaults['battery']['stalledEnergyPerSecond']:g}f", battery)
 
-        run_settings = open(os.path.join(root, "Sim", "RunSettings.cs"), encoding="utf-8-sig").read()
+        run_settings = read_source(os.path.join(root, "Sim", "RunSettings.cs"))
         sensing = defaults["sensing"]
         self.assertIn(f"public bool slam;", run_settings)
         self.assertFalse(sensing["slam"])
@@ -211,7 +218,7 @@ class CampaignTests(unittest.TestCase):
         self.assertIn(f"lidarHalfAngleDegrees = {sensing['lidarHalfAngleDegrees']:g}f", run_settings)
         self.assertIn(f"lidarRayCount = {sensing['lidarRayCount']}", run_settings)
         self.assertIn(f"slamCorrectionQuality = Control.PoseCorrectionQuality.{sensing['slamCorrectionQuality']}", run_settings)
-        lidar = open(os.path.join(root, "Sim", "Sensors", "LidarSensor.cs"), encoding="utf-8-sig").read()
+        lidar = read_source(os.path.join(root, "Sim", "Sensors", "LidarSensor.cs"))
         self.assertIn(f"DefaultRangeMeters = {sensing['lidarRangeMeters']:g}f", lidar)
 
 
