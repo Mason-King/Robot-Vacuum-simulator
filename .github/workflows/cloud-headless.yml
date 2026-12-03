@@ -58,6 +58,9 @@ jobs:
     name: Headless job EditMode tests
     if: ${{ vars.UNITY_CI_ENABLED == 'true' }}
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      checks: write     # unity-test-runner posts the results as a "Headless job tests" check
     steps:
       - uses: actions/checkout@v4
         with:
