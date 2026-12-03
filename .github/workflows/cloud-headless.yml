@@ -58,6 +58,9 @@ jobs:
     name: Headless job EditMode tests
     if: ${{ vars.UNITY_CI_ENABLED == 'true' }}
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      checks: write     # unity-test-runner posts the results as a "Headless job tests" check
     steps:
       - uses: actions/checkout@v4
         with:
@@ -75,6 +78,8 @@ jobs:
         with:
           projectPath: ${{ env.PROJECT_PATH }}
           testMode: editmode
+          # Pinned: "latest" asks the GitHub API for the newest release and gets 403 when runners are rate-limited.
+          cliVersion: v0.1.77
           customParameters: -testFilter "RobotVacuum.Tests.HeadlessJobTests;RobotVacuum.Tests.CloudConnectionTests;RobotVacuum.Tests.CampaignImportTests;RobotVacuum.Tests.BatchStatsTests;RobotVacuum.Tests.AlgorithmSandboxTests;RobotVacuum.Tests.AlgorithmPluginTests;RobotVacuum.Tests.NetworkWorkerTests;RobotVacuum.Tests.NetworkBatchTests;RobotVacuum.Tests.VacuumShapeGeometryTests;RobotVacuum.Tests.BodyShapePhysicsTests;RobotVacuum.Tests.BodyShapeSettingsTests"
           artifactsPath: test-results
           githubToken: ${{ secrets.GITHUB_TOKEN }}

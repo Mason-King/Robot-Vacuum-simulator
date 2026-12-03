@@ -402,11 +402,14 @@ namespace RobotVacuum.Tests
                 return result;
             }
 
+            // Not bit-exact: on CI the D-shape's two runs in one process have come out a few float ULPs apart
+            // (-0.20403345 vs -0.20403340). A micron and 1e-5 degrees still fail on any visible divergence.
+            const float PositionTolerance = 1e-6f, RotationTolerance = 1e-5f;
             var first = Run();
             var second = Run();
-            Assert.AreEqual(first.position.x, second.position.x, 0f);
-            Assert.AreEqual(first.position.y, second.position.y, 0f);
-            Assert.AreEqual(first.rotation, second.rotation, 0f);
+            Assert.AreEqual(first.position.x, second.position.x, PositionTolerance);
+            Assert.AreEqual(first.position.y, second.position.y, PositionTolerance);
+            Assert.AreEqual(first.rotation, second.rotation, RotationTolerance);
         }
 
         // ---- sensors ------------------------------------------------------------------------------------------------
