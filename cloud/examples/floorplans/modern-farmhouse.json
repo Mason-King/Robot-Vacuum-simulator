@@ -1,0 +1,620 @@
+{
+    "version": 1,
+    "id": "",
+    "name": "Modern farmhouse",
+    "rooms": [
+        {
+            "name": "Great Room",
+            "outline": [
+                {
+                    "x": -6.5,
+                    "y": -1.0
+                },
+                {
+                    "x": 0.0,
+                    "y": -1.0
+                },
+                {
+                    "x": 0.0,
+                    "y": 4.5
+                },
+                {
+                    "x": -6.5,
+                    "y": 4.5
+                }
+            ],
+            "floorIndex": 0,
+            "floor": "Hardwood",
+            "rotation": 0.0,
+            "wallEdges": [
+                true,
+                true,
+                true,
+                true
+            ]
+        },
+        {
+            "name": "Kitchen",
+            "outline": [
+                {
+                    "x": 0.0,
+                    "y": -1.0
+                },
+                {
+                    "x": 4.5,
+                    "y": -1.0
+                },
+                {
+                    "x": 4.5,
+                    "y": 4.5
+                },
+                {
+                    "x": 0.0,
+                    "y": 4.5
+                }
+            ],
+            "floorIndex": 1,
+            "floor": "Tile",
+            "rotation": 0.0,
+            "wallEdges": [
+                true,
+                true,
+                true,
+                true
+            ]
+        },
+        {
+            "name": "Mudroom",
+            "outline": [
+                {
+                    "x": 4.5,
+                    "y": 0.5
+                },
+                {
+                    "x": 6.5,
+                    "y": 0.5
+                },
+                {
+                    "x": 6.5,
+                    "y": 4.5
+                },
+                {
+                    "x": 4.5,
+                    "y": 4.5
+                }
+            ],
+            "floorIndex": 1,
+            "floor": "Tile",
+            "rotation": 0.0,
+            "wallEdges": [
+                true,
+                true,
+                true,
+                true
+            ]
+        },
+        {
+            "name": "Pantry",
+            "outline": [
+                {
+                    "x": 4.5,
+                    "y": -1.0
+                },
+                {
+                    "x": 6.5,
+                    "y": -1.0
+                },
+                {
+                    "x": 6.5,
+                    "y": 0.5
+                },
+                {
+                    "x": 4.5,
+                    "y": 0.5
+                }
+            ],
+            "floorIndex": 1,
+            "floor": "Tile",
+            "rotation": 0.0,
+            "wallEdges": [
+                true,
+                true,
+                true,
+                true
+            ]
+        },
+        {
+            "name": "Foyer",
+            "outline": [
+                {
+                    "x": -6.5,
+                    "y": -4.5
+                },
+                {
+                    "x": -4.0,
+                    "y": -4.5
+                },
+                {
+                    "x": -4.0,
+                    "y": -1.0
+                },
+                {
+                    "x": -6.5,
+                    "y": -1.0
+                }
+            ],
+            "floorIndex": 1,
+            "floor": "Tile",
+            "rotation": 0.0,
+            "wallEdges": [
+                true,
+                true,
+                true,
+                true
+            ]
+        },
+        {
+            "name": "Office",
+            "outline": [
+                {
+                    "x": -4.0,
+                    "y": -4.5
+                },
+                {
+                    "x": -0.5,
+                    "y": -4.5
+                },
+                {
+                    "x": -0.5,
+                    "y": -1.0
+                },
+                {
+                    "x": -4.0,
+                    "y": -1.0
+                }
+            ],
+            "floorIndex": 0,
+            "floor": "Hardwood",
+            "rotation": 0.0,
+            "wallEdges": [
+                true,
+                true,
+                true,
+                true
+            ]
+        },
+        {
+            "name": "Powder Room",
+            "outline": [
+                {
+                    "x": -0.4999997615814209,
+                    "y": -4.5
+                },
+                {
+                    "x": 1.1000001430511475,
+                    "y": -4.5
+                },
+                {
+                    "x": 1.1000001430511475,
+                    "y": -1.0
+                },
+                {
+                    "x": -0.4999997615814209,
+                    "y": -1.0
+                }
+            ],
+            "floorIndex": 1,
+            "floor": "Tile",
+            "rotation": 0.0,
+            "wallEdges": [
+                true,
+                true,
+                true,
+                true
+            ]
+        },
+        {
+            "name": "Primary Suite",
+            "outline": [
+                {
+                    "x": 1.1000001430511475,
+                    "y": -4.5
+                },
+                {
+                    "x": 6.5,
+                    "y": -4.5
+                },
+                {
+                    "x": 6.5,
+                    "y": -1.0
+                },
+                {
+                    "x": 1.1000001430511475,
+                    "y": -1.0
+                }
+            ],
+            "floorIndex": 3,
+            "floor": "High Carpet",
+            "rotation": 0.0,
+            "wallEdges": [
+                true,
+                true,
+                true,
+                true
+            ]
+        }
+    ],
+    "doorways": [
+        {
+            "roomA": 0,
+            "roomB": 1,
+            "center": {
+                "x": 0.0,
+                "y": 1.75
+            },
+            "width": 4.0
+        },
+        {
+            "roomA": 1,
+            "roomB": 2,
+            "center": {
+                "x": 4.5,
+                "y": 2.5
+            },
+            "width": 0.8999999761581421
+        },
+        {
+            "roomA": 1,
+            "roomB": 3,
+            "center": {
+                "x": 4.5,
+                "y": -0.25
+            },
+            "width": 0.699999988079071
+        },
+        {
+            "roomA": 0,
+            "roomB": 4,
+            "center": {
+                "x": -5.25,
+                "y": -1.0
+            },
+            "width": 1.5
+        },
+        {
+            "roomA": 5,
+            "roomB": 4,
+            "center": {
+                "x": -4.0,
+                "y": -2.75
+            },
+            "width": 0.8999999761581421
+        },
+        {
+            "roomA": 6,
+            "roomB": 1,
+            "center": {
+                "x": 0.5500001907348633,
+                "y": -1.0
+            },
+            "width": 0.75
+        },
+        {
+            "roomA": 7,
+            "roomB": 1,
+            "center": {
+                "x": 1.6999998092651368,
+                "y": -1.0
+            },
+            "width": 0.8999999761581421
+        }
+    ],
+    "wallStrokes": [],
+    "obstacles": [
+        {
+            "name": "Sectional",
+            "kind": 0,
+            "center": {
+                "x": -3.25,
+                "y": 1.5
+            },
+            "size": {
+                "x": 2.5999999046325685,
+                "y": 0.949999988079071
+            },
+            "rotation": 0.0,
+            "blocksVacuum": true
+        },
+        {
+            "name": "Coffee table",
+            "kind": 2,
+            "center": {
+                "x": -3.25,
+                "y": 2.5999999046325685
+            },
+            "size": {
+                "x": 1.2000000476837159,
+                "y": 0.699999988079071
+            },
+            "rotation": 0.0,
+            "blocksVacuum": false
+        },
+        {
+            "name": "Media console",
+            "kind": 4,
+            "center": {
+                "x": -3.25,
+                "y": 4.175000190734863
+            },
+            "size": {
+                "x": 1.7999999523162842,
+                "y": 0.44999998807907107
+            },
+            "rotation": 0.0,
+            "blocksVacuum": true
+        },
+        {
+            "name": "Armchair",
+            "kind": 3,
+            "center": {
+                "x": -5.199999809265137,
+                "y": 2.8000001907348635
+            },
+            "size": {
+                "x": 0.800000011920929,
+                "y": 0.800000011920929
+            },
+            "rotation": 0.0,
+            "blocksVacuum": false
+        },
+        {
+            "name": "Armchair",
+            "kind": 3,
+            "center": {
+                "x": -1.3000001907348633,
+                "y": 2.8000001907348635
+            },
+            "size": {
+                "x": 0.800000011920929,
+                "y": 0.800000011920929
+            },
+            "rotation": 0.0,
+            "blocksVacuum": false
+        },
+        {
+            "name": "Counter",
+            "kind": 7,
+            "center": {
+                "x": 2.25,
+                "y": 4.074999809265137
+            },
+            "size": {
+                "x": 3.5999999046325685,
+                "y": 0.6499999761581421
+            },
+            "rotation": 0.0,
+            "blocksVacuum": true
+        },
+        {
+            "name": "Island",
+            "kind": 7,
+            "center": {
+                "x": 2.25,
+                "y": 2.0999999046325685
+            },
+            "size": {
+                "x": 2.4000000953674318,
+                "y": 1.0
+            },
+            "rotation": 0.0,
+            "blocksVacuum": true
+        },
+        {
+            "name": "Dining table",
+            "kind": 2,
+            "center": {
+                "x": 2.25,
+                "y": 0.19999980926513673
+            },
+            "size": {
+                "x": 1.7999999523162842,
+                "y": 0.8999999761581421
+            },
+            "rotation": 0.0,
+            "blocksVacuum": false
+        },
+        {
+            "name": "Bench",
+            "kind": 4,
+            "center": {
+                "x": 6.175000190734863,
+                "y": 3.0
+            },
+            "size": {
+                "x": 1.399999976158142,
+                "y": 0.44999998807907107
+            },
+            "rotation": 90.0,
+            "blocksVacuum": true
+        },
+        {
+            "name": "Cubbies",
+            "kind": 4,
+            "center": {
+                "x": 5.300000190734863,
+                "y": 4.175000190734863
+            },
+            "size": {
+                "x": 1.0,
+                "y": 0.44999998807907107
+            },
+            "rotation": 0.0,
+            "blocksVacuum": true
+        },
+        {
+            "name": "Shelves",
+            "kind": 4,
+            "center": {
+                "x": 6.199999809265137,
+                "y": -0.25
+            },
+            "size": {
+                "x": 1.100000023841858,
+                "y": 0.4000000059604645
+            },
+            "rotation": 90.0,
+            "blocksVacuum": true
+        },
+        {
+            "name": "Console",
+            "kind": 4,
+            "center": {
+                "x": -6.199999809265137,
+                "y": -2.75
+            },
+            "size": {
+                "x": 1.0,
+                "y": 0.4000000059604645
+            },
+            "rotation": 90.0,
+            "blocksVacuum": true
+        },
+        {
+            "name": "Desk",
+            "kind": 2,
+            "center": {
+                "x": -2.25,
+                "y": -4.0
+            },
+            "size": {
+                "x": 1.5,
+                "y": 0.699999988079071
+            },
+            "rotation": 0.0,
+            "blocksVacuum": false
+        },
+        {
+            "name": "Desk chair",
+            "kind": 3,
+            "center": {
+                "x": -2.25,
+                "y": -3.299999952316284
+            },
+            "size": {
+                "x": 0.550000011920929,
+                "y": 0.550000011920929
+            },
+            "rotation": 0.0,
+            "blocksVacuum": false
+        },
+        {
+            "name": "Bookshelf",
+            "kind": 4,
+            "center": {
+                "x": -0.8000001907348633,
+                "y": -2.299999952316284
+            },
+            "size": {
+                "x": 1.2000000476837159,
+                "y": 0.4000000059604645
+            },
+            "rotation": 90.0,
+            "blocksVacuum": true
+        },
+        {
+            "name": "Vanity",
+            "kind": 4,
+            "center": {
+                "x": -0.15000009536743165,
+                "y": -3.0
+            },
+            "size": {
+                "x": 0.800000011920929,
+                "y": 0.5
+            },
+            "rotation": 90.0,
+            "blocksVacuum": true
+        },
+        {
+            "name": "Toilet",
+            "kind": 5,
+            "center": {
+                "x": 0.3000001907348633,
+                "y": -4.050000190734863
+            },
+            "size": {
+                "x": 0.44999998807907107,
+                "y": 0.699999988079071
+            },
+            "rotation": 0.0,
+            "blocksVacuum": true
+        },
+        {
+            "name": "King bed",
+            "kind": 1,
+            "center": {
+                "x": 5.350000381469727,
+                "y": -2.75
+            },
+            "size": {
+                "x": 1.9500000476837159,
+                "y": 2.0999999046325685
+            },
+            "rotation": 90.0,
+            "blocksVacuum": false
+        },
+        {
+            "name": "Nightstand",
+            "kind": 4,
+            "center": {
+                "x": 6.175000190734863,
+                "y": -4.099999904632568
+            },
+            "size": {
+                "x": 0.5,
+                "y": 0.44999998807907107
+            },
+            "rotation": 90.0,
+            "blocksVacuum": true
+        },
+        {
+            "name": "Nightstand",
+            "kind": 4,
+            "center": {
+                "x": 6.175000190734863,
+                "y": -1.4000000953674317
+            },
+            "size": {
+                "x": 0.5,
+                "y": 0.44999998807907107
+            },
+            "rotation": 90.0,
+            "blocksVacuum": true
+        },
+        {
+            "name": "Dresser",
+            "kind": 4,
+            "center": {
+                "x": 2.5,
+                "y": -4.150000095367432
+            },
+            "size": {
+                "x": 1.600000023841858,
+                "y": 0.5
+            },
+            "rotation": 0.0,
+            "blocksVacuum": true
+        }
+    ],
+    "wallThickness": 0.11999999731779099,
+    "wallColor": {
+        "r": 0.2199999988079071,
+        "g": 0.23999999463558198,
+        "b": 0.28999999165534975,
+        "a": 1.0
+    },
+    "robotSpawn": {
+        "x": -5.5,
+        "y": -0.19999980926513673
+    }
+}

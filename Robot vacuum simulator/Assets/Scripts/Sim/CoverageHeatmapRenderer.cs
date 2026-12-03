@@ -49,7 +49,7 @@ namespace RobotVacuum.Sim
             }
         }
 
-        /// <summary>Maximum cleanliness shown by the Cleanliness and OverCoverage heatmap modes.</summary>
+        /// <summary>Maximum cleanliness shown by the OverCoverage heatmap mode (Cleanliness stops at the target).</summary>
         public float OverCoverageTargetScalar
         {
             get => overCoverageTargetScalar;

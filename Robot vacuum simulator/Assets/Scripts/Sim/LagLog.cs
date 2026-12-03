@@ -435,7 +435,7 @@ namespace RobotVacuum.Sim
             instance = go.AddComponent<LagLogFrames>();
         }
 
-        void Update() => LagLog.Frame(Time.unscaledDeltaTime);
+        void Update() => LagLog.Frame(SimulationSpeed.RealDeltaTime);
 
         void OnDestroy()
         {

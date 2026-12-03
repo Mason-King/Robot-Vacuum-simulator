@@ -8,8 +8,8 @@ namespace RobotVacuum.LevelEditor
 {
     /// <summary>
     /// The Analysis page's "Import results" dialog: lists the campaign results found on disk (cloud campaigns fetched
-    /// with vacuumctl, and local headless campaigns) and imports the one picked into the run history
-    /// (<see cref="CampaignImport"/>). Reads local files only.
+    /// with vacuumctl, network batches and local headless campaigns) and imports the one picked as batches
+    /// (<see cref="CampaignImport"/>). Reads local files only; a big campaign is read in the background.
     /// </summary>
     public static class CampaignImportView
     {
@@ -69,17 +69,26 @@ namespace RobotVacuum.LevelEditor
 
         static void Run(OverlayLayer overlay, string folder, Action<string> imported)
         {
-            CampaignImport.Result result;
-            try
+            var import = CampaignImport.ImportInBackground(folder);
+            overlay.ShowDialog("Importing results", $"Reading {Path.GetFileName(folder)}. Large campaigns take a minute.", null);
+            IVisualElementScheduledItem poll = null;
+            poll = overlay.schedule.Execute(() =>
             {
-                result = CampaignImport.Import(folder);
-            }
-            catch (Exception exception)
-            {
-                overlay.Toast($"Couldn't import {Path.GetFileName(folder)}: {exception.Message}");
-                return;
-            }
+                if (!import.IsCompleted) return;
+                poll.Pause();
+                overlay.CancelDialog();
+                if (import.IsFaulted || import.Result == null)
+                {
+                    string reason = import.Exception?.GetBaseException().Message ?? "nothing came back";
+                    overlay.Toast($"Couldn't import {Path.GetFileName(folder)}: {reason}");
+                    return;
+                }
+                Finish(overlay, import.Result, imported);
+            }).Every(100);
+        }
 
+        static void Finish(OverlayLayer overlay, CampaignImport.Result result, Action<string> imported)
+        {
             foreach (string problem in result.problems) Debug.LogWarning($"Campaign import: {problem}");
             if (result.imported == 0)
             {

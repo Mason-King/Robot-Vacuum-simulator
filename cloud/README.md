@@ -138,15 +138,21 @@ files, results, statistics and reports stay the same.
 ```
 cd cloud
 python -m vacuumctl validate examples/smoke.json                      # no AWS needed
+python -m vacuumctl validate examples/slam-custom.example.json --exe "C:\path\Robot vacuum simulator.exe"  # + the build's own checks
 python -m vacuumctl local examples/smoke.json --exe "C:\path\Robot vacuum simulator.exe" --processes 4
 python -m vacuumctl run examples/smoke.json --nodes 2          # quick cloud check
 python -m vacuumctl run examples/campaign.example.json --nodes 8
 python -m vacuumctl run examples/slam-custom.example.json --nodes 4   # SLAM + a custom .cs algorithm
 ```
 
-Algorithms are named by catalog id (`RandomBounce`, `BoustrophedonSweep`, `BoustrophedonCrawl`, `Legacy.Spiral`, ...,
-or a custom algorithm's `Namespace.Class`); the old names `Spiral`, `WallFollow`, `Lawnmower` still work. Each
+Algorithms are named by catalog id (`RandomBounce`, `BoustrophedonSweep`, `BoustrophedonCrawl`, `Sheep`, `Mouse`,
+or a custom algorithm's `Namespace.Class`); the removed patterns `Spiral`, `WallFollow` and `Lawnmower` are rejected. Each
 configuration can set `sensing` (SLAM, noise, lidar range/angle/rays, floor sensor). See `docs/job-format.md`.
+
+Job files are read strictly: a misspelled or unknown field, a wrong type, a `null` or an impossible floor plan is
+refused with a message, not run on defaults (fields starting with `_` are notes). `validate` also warns about floor
+plans big enough to run out of memory. Carried algorithm code is compiled only by the simulator, so add `--exe` to
+have `validate` run the build's own `-validateOnly` check as well. See `docs/job-format.md` › Strict reading.
 
 `run` = `up` (provision) → `submit` → `wait` (live progress) → `fetch` (download + statistics) → `down`
 (teardown, even on failure or Ctrl-C). Results land in `cloud-results/<campaignId>/campaign_results.json`;
@@ -157,6 +163,14 @@ your browser: summary tiles, a coverage chart per floor plan × configuration (m
 the statistics table, each algorithm's median-run heatmap, the configurations used, problems, every run
 (sortable) and the compute nodes. It is one self-contained file (light and dark mode) you can share or print.
 Add `--no-open` to skip opening it; rebuild one any time with `python -m vacuumctl report <results folder>`.
+
+**Open in the simulator.** When `run`, `fetch` or `local` finishes, vacuumctl asks
+`Open these results in the simulator? [Y/n]`. Yes starts the desktop app straight into **Analysis** with this campaign
+(see *Results in the simulator* below). `--open-app` opens it without asking, `--no-app` skips the question, and
+nothing is asked when vacuumctl isn't run from a terminal (scripts, CI). The app it opens is `--app <path>`, else
+`local`'s own `--exe`, else `$VACUUMCTL_APP`, else this repository's build at
+`Robot vacuum simulator/Builds/Windows/RobotVacuum.exe`. A Linux server build has no window, so it is never opened.
+To open an earlier campaign: `python -m vacuumctl open local-results/<campaignId>` (or `cloud-results/<campaignId>`).
 
 Step by step instead:
 
@@ -184,15 +198,18 @@ batches run in the app (2.14, 2.18, 4.6, C.13):
    `vacuumctl local` writes `local-results/<id>/`. `fetch` now also downloads each run's small files (summary,
    replay, CSVs; about 80 KB a run) so heat maps and replays work; `--all-files` adds `external_model.json` and the PNGs.
    Fetching again only downloads what's new.
-2. In the simulator: **Analysis › Import results**, then pick the campaign. It lists the campaigns in the cloud
-   folder's `cloud-results` and `local-results` (in the Unity Editor you can also browse to any folder).
+2. Say yes when vacuumctl asks to open the results in the simulator (or pass `--open-app`). It starts the app as
+   `RobotVacuum.exe -openResults <campaign folder>`, which imports the campaign and opens it in Analysis.
+   Or, with the app already open: **Analysis › Import results**, then pick the campaign. It lists the campaigns in the
+   cloud folder's `cloud-results` and `local-results` (in the Unity Editor you can also browse to any folder).
 
 Each campaign becomes **one batch per floor plan × configuration**, labelled *Cloud* or *Headless*, so statistics never
 pool different conditions. Run ids come from the campaign and run index, so importing again replaces the earlier
-import. The run files are copied into the app's own data folder (without `external_model.json`), so deleting a batch
-in Analysis never touches the downloaded campaign. Import reads local files only: the simulator never contacts AWS
+import. Nothing is copied: the app reads each run's files (heat map, replay) where vacuumctl wrote them, so keep the
+campaign folder while you want those. Deleting a batch in Analysis removes it from the app only and never touches the
+campaign folder, which can be imported again. Import reads local files only: the simulator never contacts AWS
 (1.1.1). A run whose files weren't downloaded is still imported from its numbers, so the statistics stay complete.
-The run history keeps the newest 2000 runs; a larger import drops the oldest (the import says so).
+Every run comes in, however large the campaign.
 
 **Statistics (2.8).** Every batch, in Analysis and in `report.html`, has a table with, per algorithm, the **mean,
 sample variance (n − 1), standard deviation and 95% confidence interval** (Student's t) of **coverage, time and
@@ -204,15 +221,15 @@ run and the statistics in the same columns, for checking by hand.
 
 | Test | How |
 |---|---|
-| AT-2.17-1 | In the GUI, run a floor plan with a fixed seed (Random Seed off). Export that floor plan and put it, with the same settings and seed, in a campaign; run it with `vacuumctl local`. Set `simulation.maxSimulatedSeconds` to `86400` to match the GUI's single-run cap. Then `python -m vacuumctl compare <GUI run folder> <headless run folder>` — compares `result.json`, `summary.json` and the SHA-256 of `external_model.json`. GUI run folders are in `%USERPROFILE%\AppData\LocalLow\DefaultCompany\Robot vacuum simulator\Runs`. |
-| AT-2.17-2 | 100 runs: `vacuumctl local` (prints wall-clock) vs the GUI's batch with drawing on. |
+| AT-2.17-1 | In the GUI, run a floor plan **without cats** (see "Known limitation: runs with cats") with a fixed seed (Random Seed off). Export that floor plan and put it, with the same settings and seed, in a campaign; run it with `vacuumctl local`. Set `simulation.maxSimulatedSeconds` to `86400` to match the GUI's single-run cap. Then `python -m vacuumctl compare <GUI run folder> <headless run folder>` — compares `result.json`, `summary.json` and the SHA-256 of `external_model.json`. GUI run folders are in `%USERPROFILE%\AppData\LocalLow\DefaultCompany\VACSim\Runs`. |
+| AT-2.17-2 | The same 100-run batch three ways: `vacuumctl local --processes 1` (prints wall-clock), the GUI's batch with headless on, and the GUI's batch with headless off (drawn). Headless runs unpaced: each frame counts a fixed amount of simulated time (`Time.captureDeltaTime`), sized to the frame budget, so frames follow one another as fast as the CPU runs them. A drawn batch is held to Unity's 100× time-scale cap. Same physics step and step order, so the results match run for run. Measured on the dev PC (Untitled floor plan, Random, seeds 1–100, 600 s limit): headless 140 s (`vacuumctl`) and 150 s (GUI) vs drawn 330 s, all 84.40% mean coverage. With `--processes 4` the same batch takes 48 s. |
 | AT-2.8-1 | A batch of 20+ seeds for one algorithm: in the app (Start simulation › batch, 20 seeds), or a campaign with `"sweep": {"algorithms": ["BoustrophedonSweep"], "seedStart": 1, "seedCount": 20}` run with `vacuumctl run`/`local` and imported. Analysis shows mean, variance, SD and 95% CI for coverage, time and battery. |
 | AT-2.8-2 | Analysis › the batch › **Export CSV** (or `campaign_runs.csv`). In Excel, for each measure: `=AVERAGE(...)`, `=VAR.S(...)`, and the CI half-width `=T.INV.2T(0.05, n-1)*SQRT(VAR.S(...)/n)`; they match the table. |
 | AT-2.18 | Import a cloud campaign: it is listed in Analysis as a batch, with the averaged heat map, mean coverage curve and statistics, the same view as a single run's results but marked *Cloud campaign*. |
 | AT-3.3 | Automated: Unity Test Runner › EditMode › `AT_3_3_Rectangle_PassesTheGapAligned_ButNotAcross` (a 38 cm gap; the 34 × 40 cm body held side-on is stopped at the gap and never overlaps the walls, then drives through lined up). The rest of `BodyShapePhysicsTests` covers turning against a wall, full speed and full turn rate without tunnelling, and identical repeats. By hand: Configuration › Vacuum › **Body shape** › Rectangular (or D-shaped), then run a floor plan with a narrow doorway. In a job file: `"vacuum": { "shape": "Rectangular" }`. |
 | AT-3.9 | **Network workers (main demonstration, same network, nothing to install but the simulator):** on PC B, Settings › *Start worker* › *Allow a new PC to pair*. On PC A, Settings › Network workers › *Add worker* with B's address and code. On A, Start simulation › a floor plan › Batch, switch on B under **Run on**, Run batch. The bar at the bottom shows both computers' progress; Details lists each; the batch then appears in Analysis marked *Network campaign*. The interface is specified in `docs/worker-protocol.md`. Also: the Windows PC (vacuumctl) and AWS nodes, on different networks, through the job/results interface. |
 | AT-3.12 | After a network batch: Details › Show folder. `network.log` (this PC: connections, shards sent and moved, downloads) and `shards/shard-NNNN/logs/unity.log` from every computer that ran a shard are side by side in the campaign folder; each worker also keeps `Worker/worker.log`. Cloud: `vacuumctl.log` plus `vacuumctl logs`. |
-| AT-3.10 | GitHub › Actions › *Cloud headless node*: a run per commit with test stages and the `linux-server-<sha>` artifact (and image in ECR on `main`). |
+| AT-3.10 | GitHub › Actions › *Cloud headless node*: a run per commit with test stages and the `linux-server-<sha>` artifact (and image in ECR on `main`). GitHub › Actions › *Windows client*: the full EditMode + PlayMode suites (including the 3.2 collision suite) and the `windows-client-<sha>` artifact, per commit. Both workflows' Unity jobs run only once the repository has the `UNITY_LICENSE`, `UNITY_EMAIL` and `UNITY_PASSWORD` secrets and the variable `UNITY_CI_ENABLED = true`; without them those jobs show as skipped. |
 | AT-5.5 | `vacuumctl run examples/campaign.example.json --nodes 8`. While it runs, EC2 › Instances shows nodes tagged `robot-vacuum-sim-node`; afterwards they are gone and CloudFormation shows no `robot-vacuum-sim-compute` stack. |
 
 ## Network workers (3.9)
@@ -248,30 +265,35 @@ Development builds.
 ```
 
 What is enforced:
+- **The plugin sandbox (first boundary).** Custom algorithms are carried to nodes as `.cs` source and compiled on
+  the node by the same compiler the desktop uses, which checks every type and member the code uses before anything
+  is loaded (`AlgorithmCompiler` › `AlgorithmSourceSandbox`). `System.IO`, `System.Net`, `Process`, `Environment`,
+  reflection and native code are refused with `RV0048`, so algorithm code can't open files, sockets or processes.
 - **No inbound access** to nodes (security group has no ingress rules).
-- **The simulator process holds no AWS credentials.** Custom algorithms (carried as `.cs`) can use `System.IO`,
-  `System.Net` and `System.Diagnostics.Process`: the plugin compiler limits what they can *reference* (no
-  UnityEngine, no simulator internals) but is not a sandbox. So the entrypoint alone talks to S3, starts Unity
-  with every `AWS_*`/`ECS_*` variable removed, and marks itself non-dumpable so Unity can't read its environment
-  or memory through `/proc`. The instance metadata service is blocked for containers (IMDSv2, hop limit 1).
+- **The simulator process holds no AWS credentials (second boundary).** In case code ever got past the sandbox,
+  the entrypoint alone talks to S3, starts Unity with every `AWS_*`/`ECS_*` variable removed, and marks itself
+  non-dumpable so Unity can't read its environment or memory through `/proc`. The instance metadata service is
+  blocked for containers (IMDSv2, hop limit 1).
 - **Least privilege:** the job role can only read/write `campaigns/<CampaignScope>/*`; `vacuumctl run` sets the
   scope to its own campaign (`vacuumctl up` on its own leaves it at `*`, any campaign).
 - **Validated before running** (C# `HeadlessJob.Validate` and `vacuumctl/campaign.py`); runs as **non-root**.
 
-- **Network:** with the **private network** option the nodes have no internet gateway, so custom algorithm code
-  has no route to the internet; the VPC endpoints carry only S3, ECR, ECS and CloudWatch Logs traffic.
+- **Network:** with the **private network** option the nodes have no internet gateway, so nothing on a node has
+  a route to the internet; the VPC endpoints carry only S3, ECR, ECS and CloudWatch Logs traffic.
 
-Known limits (disclose, C.4/C.5): with the default network (internet access), custom code can make **outbound
-internet connections**; choose the private network to prevent it. Even then it could reach AWS service endpoints
-(S3, ECR, ECS, Logs) but holds no credentials to use them. It can read the job file and write anything in its own
-shard's output, and could kill the entrypoint (same user), which fails that node attempt. It cannot reach AWS
-credentials, other campaigns' data or the instance role. With an existing VPC, your organisation's routing decides.
+Known limits (disclose, C.4/C.5): the sandbox checks what algorithm code can *reach*, not how it *behaves*. CPU
+and memory aren't capped; an algorithm that loops forever or crashes is stopped by the run guard and its run
+fails (2.11), and each node runs its shard in its own process. The container measures above are defence in depth:
+if code ever got past the sandbox, with the default network (internet access) it could make **outbound internet
+connections** (choose the private network to prevent it), read the job file, write in its own shard's output and
+kill the entrypoint (same user), which fails that node attempt. It still could not reach AWS credentials, other
+campaigns' data or the instance role. With an existing VPC, your organisation's routing decides.
 
-**AT-4.8 evidence:** `tests/test_security_and_logging.py` (credential variables stripped, entrypoint
-non-dumpable, IMDS hop limit, per-campaign S3 scope). Cloud check: run a campaign with a custom algorithm whose
-`Initialize` logs `Environment.GetEnvironmentVariable("AWS_CONTAINER_CREDENTIALS_RELATIVE_URI")` (empty),
-`File.Exists("/proc/1/environ")` with a read attempt (`UnauthorizedAccessException`), and an HTTP GET to
-`http://169.254.169.254/latest/meta-data/` (times out); the node log in CloudWatch shows all three.
+**AT-4.8 evidence:** the sandbox: `AlgorithmSandboxTests` (Unity EditMode), and by hand, put an algorithm that
+calls `System.IO.File.ReadAllText` or `new System.Net.WebClient()` in the Algorithms folder and press *Reimport
+algorithms*, or list it in a campaign's `algorithmFiles` and run `vacuumctl local`: it is refused with `RV0048`
+before any of its code runs (in a job, the job is rejected with exit code 2; see `docs/job-format.md`). The container layer: `tests/test_security_and_logging.py` (credential variables
+stripped, entrypoint non-dumpable, IMDS hop limit, per-campaign S3 scope).
 
 ## Determinism (SDD §10) — to check once
 
@@ -279,6 +301,33 @@ Run `examples/smoke.json` with a fixed seed three ways — GUI (Windows, rendere
 headless), and in the cloud (Linux, headless) — and `compare` the run folders. If Windows and Linux differ,
 the options are: treat cloud results as their own population (compare only within one platform), or run the
 cloud nodes on Windows (AWS Batch on Fargate with a Windows container, or Windows EC2 under ECS).
+
+### Known limitation: runs with cats
+
+A floor plan **without cats** gives identical results for the same seed and settings every time: GUI or headless,
+at any speed, in any order. **With cats** (or anything else that can touch something along several edges at once)
+a run can part ways from an earlier run of the same seed once a cat presses against a wall or furniture.
+
+- **Cause.** Every run in one process shares Unity's single 2D physics world (Box2D). The world reuses the
+  internal ids of colliders destroyed by earlier runs, and Box2D solves a body's contacts in an order that comes
+  from those ids. A cat's silhouette is made of several convex pieces, so when it meets a wall it has several
+  contacts at once; solved in a different order they push it slightly differently, and from there the run
+  drifts. Our code hands the physics the same inputs at every step (measured step by step: the bodies are
+  bit-for-bit identical going into the step where the runs part); only the contact order differs.
+- **Not speed or rendering.** Four headless runs of one seed at 100×, back to back, split the same way (the
+  1st and 3rd match, the 2nd and 4th differ). Earlier notes put this down to how steps fall into rendered frames;
+  that was tested and ruled out.
+- **What this means.** A seed with cats repeats exactly only in the same position in a fresh process: the first
+  run after starting the simulator, or the same run index in a shard with the same `shardCount`. Across a
+  campaign, results with cats are valid samples (every run stays physically valid and collision-clean) but are
+  not bit-identical to a GUI run or to the same run in a different shard layout. Compare cat campaigns by their
+  statistics, not run by run.
+- **AT-2.17-1** is therefore demonstrated with a floor plan without cats. `HeadlessParityTests` asserts identical
+  results for the cat-free cases and, for the cat case, only that every run ends the same way after the same
+  number of steps; the drift is logged as `[Parity drift]`.
+- **The fix, not taken:** give each run its own physics world (a local physics scene per run, stepped from our
+  code, with the lidar and whisker queries sent to it). It changes how every run is simulated, so it was left
+  for later.
 
 ## Not done here / still open
 

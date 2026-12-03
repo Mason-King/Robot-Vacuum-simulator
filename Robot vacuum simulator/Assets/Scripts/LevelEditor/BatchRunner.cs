@@ -94,6 +94,11 @@ namespace RobotVacuum.LevelEditor
             string reason = TrialOver();
             if (reason == null) return;
 
+            // The session records the end now, with the batch's reason and this step's simulated time. Left to the
+            // close in Update, it would be recorded as stopped by the user, up to a frame of steps later.
+            var (endReason, message) = EndReasonFor(reason);
+            session?.EndAs(endReason, message);
+
             // Stop the trial on this very step; it is saved and torn down in Update.
             recorder.Freeze();
             FreezeRun();
@@ -106,6 +111,24 @@ namespace RobotVacuum.LevelEditor
             if (pendingEnd != null) EndTrial(pendingEnd);
             MeasureSpeed();
             RefreshUi();
+        }
+
+        /// <summary>The result.json end reason and message for a stop the batch makes itself (<see cref="TrialOver"/>).</summary>
+        (RunEndReason reason, string message) EndReasonFor(string reason)
+        {
+            switch (reason)
+            {
+                case "Time limit":
+                    return (RunEndReason.TimeLimit, $"The batch's time limit of {spec.maxMinutes * 60f:0} simulated seconds was reached.");
+                case "Fully clean":
+                    return (RunEndReason.Completed, "The batch ended the trial: the floor is fully clean.");
+                case "Cancelled":
+                    return (RunEndReason.StoppedByUser, "The batch was cancelled.");
+                case "No vacuum in the scene":
+                    return (RunEndReason.Error, reason);
+                default: // escaped through an open wall
+                    return (RunEndReason.Degenerate, reason);
+            }
         }
 
         /// <summary>Why the current trial should stop, or null to keep going. The session ends battery and failure runs itself.</summary>
@@ -281,7 +304,7 @@ namespace RobotVacuum.LevelEditor
 
         void MeasureSpeed()
         {
-            float now = Time.unscaledTime;
+            float now = Time.realtimeSinceStartup; // real time: a headless trial's frames don't follow the wall clock
             if (measuredSince <= 0f || SimTime < measuredSimTime)
             {
                 measuredSince = now;
@@ -350,6 +373,7 @@ namespace RobotVacuum.LevelEditor
         {
             recorder?.Detach();
             CloseSession();
+            SimulationSpeed.StopUnpaced();
             Time.timeScale = savedTimeScale;
             if (savedMaximumDeltaTime > 0f) Time.maximumDeltaTime = savedMaximumDeltaTime;
             foreach (var behaviour in hidden)

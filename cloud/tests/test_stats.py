@@ -4,6 +4,12 @@ import unittest
 from vacuumctl import stats
 
 
+def read_source(path):
+    """Reads a Unity source file the tests compare against, closing it straight away."""
+    with open(path, encoding="utf-8-sig") as handle:
+        return handle.read()
+
+
 class StatsTests(unittest.TestCase):
     def test_summary_matches_hand_calculation(self):
         values = [80.0, 82.0, 84.0, 86.0]
@@ -38,7 +44,7 @@ class StatsTests(unittest.TestCase):
     def test_t_table_matches_unity(self):
         import os
         path = os.path.join(os.path.dirname(__file__), "..", "..", "Robot vacuum simulator", "Assets", "Scripts", "LevelEditor", "BatchStats.cs")
-        source = open(path, encoding="utf-8-sig").read()
+        source = read_source(path)
         for value in stats.T_TABLE:
             self.assertIn(f"{value:.3f}", source)
 

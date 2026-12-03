@@ -57,8 +57,11 @@ namespace RobotVacuum.Algorithms
         public const int MaxArcPoints = 5;
         public const float ArcPointSpacingMeters = 0.08f;
 
-        /// <summary>The edge run keeps the body this far (beyond its radius) from the wall as mapped. Paths elsewhere keep the planner's margin.</summary>
-        public const float EdgeMarginMeters = 0.02f;
+        /// 0.01: the preloaded map places a wall's face within ±half a cell (±2.5 cm) of the real face. At 0.02 the
+        /// body ran about 4 cm off the wall and left the strip by every wall dirty; at 0.005 it bumped more and gained
+        /// nothing. Basic Apartment, seed 1818504419: 1 cm gave the best coverage (93.9%), fully cleaned (87.0%) and
+        /// wall strip, with the fewest blocked waypoints.
+        public const float EdgeMarginMeters = 0.01f;
 
         /// <summary>The same, in a SLAM run: walls drawn from the lidar are less exact, and every bump disturbs the pose.</summary>
         public const float SlamEdgeMarginMeters = 0.03f;

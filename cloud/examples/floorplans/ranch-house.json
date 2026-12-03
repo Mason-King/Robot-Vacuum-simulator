@@ -1,0 +1,682 @@
+{
+    "version": 1,
+    "id": "",
+    "name": "Ranch house",
+    "rooms": [
+        {
+            "name": "Living Room",
+            "outline": [
+                {
+                    "x": -6.5,
+                    "y": 0.19999980926513673
+                },
+                {
+                    "x": -1.0,
+                    "y": 0.19999980926513673
+                },
+                {
+                    "x": -1.0,
+                    "y": 4.0
+                },
+                {
+                    "x": -6.5,
+                    "y": 4.0
+                }
+            ],
+            "floorIndex": 0,
+            "floor": "Hardwood",
+            "rotation": 0.0,
+            "wallEdges": [
+                true,
+                true,
+                true,
+                true
+            ]
+        },
+        {
+            "name": "Kitchen",
+            "outline": [
+                {
+                    "x": -1.0,
+                    "y": 0.19999980926513673
+                },
+                {
+                    "x": 2.5,
+                    "y": 0.19999980926513673
+                },
+                {
+                    "x": 2.5,
+                    "y": 4.0
+                },
+                {
+                    "x": -1.0,
+                    "y": 4.0
+                }
+            ],
+            "floorIndex": 1,
+            "floor": "Tile",
+            "rotation": 0.0,
+            "wallEdges": [
+                true,
+                true,
+                true,
+                true
+            ]
+        },
+        {
+            "name": "Primary Bedroom",
+            "outline": [
+                {
+                    "x": 2.5,
+                    "y": 0.19999980926513673
+                },
+                {
+                    "x": 6.5,
+                    "y": 0.19999980926513673
+                },
+                {
+                    "x": 6.5,
+                    "y": 4.0
+                },
+                {
+                    "x": 2.5,
+                    "y": 4.0
+                }
+            ],
+            "floorIndex": 2,
+            "floor": "Low Carpet",
+            "rotation": 0.0,
+            "wallEdges": [
+                true,
+                true,
+                true,
+                true
+            ]
+        },
+        {
+            "name": "Hall",
+            "outline": [
+                {
+                    "x": -6.5,
+                    "y": -1.0
+                },
+                {
+                    "x": 6.5,
+                    "y": -1.0
+                },
+                {
+                    "x": 6.5,
+                    "y": 0.19999980926513673
+                },
+                {
+                    "x": -6.5,
+                    "y": 0.19999980926513673
+                }
+            ],
+            "floorIndex": 0,
+            "floor": "Hardwood",
+            "rotation": 0.0,
+            "wallEdges": [
+                true,
+                true,
+                true,
+                true
+            ]
+        },
+        {
+            "name": "Bedroom 2",
+            "outline": [
+                {
+                    "x": -6.5,
+                    "y": -4.0
+                },
+                {
+                    "x": -3.0,
+                    "y": -4.0
+                },
+                {
+                    "x": -3.0,
+                    "y": -1.0
+                },
+                {
+                    "x": -6.5,
+                    "y": -1.0
+                }
+            ],
+            "floorIndex": 2,
+            "floor": "Low Carpet",
+            "rotation": 0.0,
+            "wallEdges": [
+                true,
+                true,
+                true,
+                true
+            ]
+        },
+        {
+            "name": "Bathroom",
+            "outline": [
+                {
+                    "x": -3.0,
+                    "y": -4.0
+                },
+                {
+                    "x": -1.0,
+                    "y": -4.0
+                },
+                {
+                    "x": -1.0,
+                    "y": -1.0
+                },
+                {
+                    "x": -3.0,
+                    "y": -1.0
+                }
+            ],
+            "floorIndex": 1,
+            "floor": "Tile",
+            "rotation": 0.0,
+            "wallEdges": [
+                true,
+                true,
+                true,
+                true
+            ]
+        },
+        {
+            "name": "Bedroom 3",
+            "outline": [
+                {
+                    "x": -1.0,
+                    "y": -4.0
+                },
+                {
+                    "x": 2.5,
+                    "y": -4.0
+                },
+                {
+                    "x": 2.5,
+                    "y": -1.0
+                },
+                {
+                    "x": -1.0,
+                    "y": -1.0
+                }
+            ],
+            "floorIndex": 2,
+            "floor": "Low Carpet",
+            "rotation": 0.0,
+            "wallEdges": [
+                true,
+                true,
+                true,
+                true
+            ]
+        },
+        {
+            "name": "Primary Bath",
+            "outline": [
+                {
+                    "x": 2.5,
+                    "y": -4.0
+                },
+                {
+                    "x": 4.5,
+                    "y": -4.0
+                },
+                {
+                    "x": 4.5,
+                    "y": -1.0
+                },
+                {
+                    "x": 2.5,
+                    "y": -1.0
+                }
+            ],
+            "floorIndex": 1,
+            "floor": "Tile",
+            "rotation": 0.0,
+            "wallEdges": [
+                true,
+                true,
+                true,
+                true
+            ]
+        },
+        {
+            "name": "Laundry",
+            "outline": [
+                {
+                    "x": 4.5,
+                    "y": -4.0
+                },
+                {
+                    "x": 6.5,
+                    "y": -4.0
+                },
+                {
+                    "x": 6.5,
+                    "y": -1.0
+                },
+                {
+                    "x": 4.5,
+                    "y": -1.0
+                }
+            ],
+            "floorIndex": 1,
+            "floor": "Tile",
+            "rotation": 0.0,
+            "wallEdges": [
+                true,
+                true,
+                true,
+                true
+            ]
+        }
+    ],
+    "doorways": [
+        {
+            "roomA": 0,
+            "roomB": 3,
+            "center": {
+                "x": -3.75,
+                "y": 0.19999980926513673
+            },
+            "width": 2.0
+        },
+        {
+            "roomA": 1,
+            "roomB": 0,
+            "center": {
+                "x": -1.0,
+                "y": 2.0999999046325685
+            },
+            "width": 2.5
+        },
+        {
+            "roomA": 1,
+            "roomB": 3,
+            "center": {
+                "x": 0.75,
+                "y": 0.19999980926513673
+            },
+            "width": 0.8999999761581421
+        },
+        {
+            "roomA": 2,
+            "roomB": 3,
+            "center": {
+                "x": 3.5,
+                "y": 0.19999980926513673
+            },
+            "width": 0.8999999761581421
+        },
+        {
+            "roomA": 4,
+            "roomB": 3,
+            "center": {
+                "x": -4.0,
+                "y": -1.0
+            },
+            "width": 0.8500000238418579
+        },
+        {
+            "roomA": 5,
+            "roomB": 3,
+            "center": {
+                "x": -2.0,
+                "y": -1.0
+            },
+            "width": 0.800000011920929
+        },
+        {
+            "roomA": 6,
+            "roomB": 3,
+            "center": {
+                "x": 0.75,
+                "y": -1.0
+            },
+            "width": 0.8500000238418579
+        },
+        {
+            "roomA": 7,
+            "roomB": 3,
+            "center": {
+                "x": 3.5,
+                "y": -1.0
+            },
+            "width": 0.800000011920929
+        },
+        {
+            "roomA": 8,
+            "roomB": 3,
+            "center": {
+                "x": 5.5,
+                "y": -1.0
+            },
+            "width": 0.800000011920929
+        }
+    ],
+    "wallStrokes": [],
+    "obstacles": [
+        {
+            "name": "Sofa",
+            "kind": 0,
+            "center": {
+                "x": -3.75,
+                "y": 3.4499998092651369
+            },
+            "size": {
+                "x": 2.200000047683716,
+                "y": 0.8999999761581421
+            },
+            "rotation": 0.0,
+            "blocksVacuum": true
+        },
+        {
+            "name": "Coffee table",
+            "kind": 2,
+            "center": {
+                "x": -3.75,
+                "y": 2.4000000953674318
+            },
+            "size": {
+                "x": 1.2000000476837159,
+                "y": 0.6000000238418579
+            },
+            "rotation": 0.0,
+            "blocksVacuum": false
+        },
+        {
+            "name": "TV stand",
+            "kind": 4,
+            "center": {
+                "x": -6.170000076293945,
+                "y": 2.0999999046325685
+            },
+            "size": {
+                "x": 1.600000023841858,
+                "y": 0.44999998807907107
+            },
+            "rotation": 90.0,
+            "blocksVacuum": true
+        },
+        {
+            "name": "Counter",
+            "kind": 7,
+            "center": {
+                "x": 0.75,
+                "y": 3.5999999046325685
+            },
+            "size": {
+                "x": 3.0,
+                "y": 0.6000000238418579
+            },
+            "rotation": 0.0,
+            "blocksVacuum": true
+        },
+        {
+            "name": "Counter",
+            "kind": 7,
+            "center": {
+                "x": 2.1000003814697267,
+                "y": 1.9000000953674317
+            },
+            "size": {
+                "x": 2.0,
+                "y": 0.6000000238418579
+            },
+            "rotation": 90.0,
+            "blocksVacuum": true
+        },
+        {
+            "name": "Island",
+            "kind": 7,
+            "center": {
+                "x": 0.40000009536743166,
+                "y": 1.8000001907348633
+            },
+            "size": {
+                "x": 1.600000023841858,
+                "y": 0.8999999761581421
+            },
+            "rotation": 0.0,
+            "blocksVacuum": true
+        },
+        {
+            "name": "Queen bed",
+            "kind": 1,
+            "center": {
+                "x": 4.5,
+                "y": 2.8499999046325685
+            },
+            "size": {
+                "x": 1.600000023841858,
+                "y": 2.0999999046325685
+            },
+            "rotation": 0.0,
+            "blocksVacuum": false
+        },
+        {
+            "name": "Nightstand",
+            "kind": 4,
+            "center": {
+                "x": 3.25,
+                "y": 3.6500000953674318
+            },
+            "size": {
+                "x": 0.5,
+                "y": 0.44999998807907107
+            },
+            "rotation": 0.0,
+            "blocksVacuum": true
+        },
+        {
+            "name": "Nightstand",
+            "kind": 4,
+            "center": {
+                "x": 5.75,
+                "y": 3.6500000953674318
+            },
+            "size": {
+                "x": 0.5,
+                "y": 0.44999998807907107
+            },
+            "rotation": 0.0,
+            "blocksVacuum": true
+        },
+        {
+            "name": "Dresser",
+            "kind": 4,
+            "center": {
+                "x": 6.149999618530273,
+                "y": 1.1999998092651368
+            },
+            "size": {
+                "x": 1.399999976158142,
+                "y": 0.5
+            },
+            "rotation": 90.0,
+            "blocksVacuum": true
+        },
+        {
+            "name": "Full bed",
+            "kind": 1,
+            "center": {
+                "x": -5.400000095367432,
+                "y": -3.1500000953674318
+            },
+            "size": {
+                "x": 1.399999976158142,
+                "y": 1.9500000476837159
+            },
+            "rotation": 90.0,
+            "blocksVacuum": false
+        },
+        {
+            "name": "Dresser",
+            "kind": 4,
+            "center": {
+                "x": -3.299999952316284,
+                "y": -3.0
+            },
+            "size": {
+                "x": 1.0,
+                "y": 0.44999998807907107
+            },
+            "rotation": 90.0,
+            "blocksVacuum": true
+        },
+        {
+            "name": "Vanity",
+            "kind": 4,
+            "center": {
+                "x": -2.0,
+                "y": -3.6500000953674318
+            },
+            "size": {
+                "x": 1.2000000476837159,
+                "y": 0.5
+            },
+            "rotation": 0.0,
+            "blocksVacuum": true
+        },
+        {
+            "name": "Bathtub",
+            "kind": 5,
+            "center": {
+                "x": -1.5,
+                "y": -2.450000047683716
+            },
+            "size": {
+                "x": 0.75,
+                "y": 1.5
+            },
+            "rotation": 0.0,
+            "blocksVacuum": true
+        },
+        {
+            "name": "Toilet",
+            "kind": 5,
+            "center": {
+                "x": -2.625,
+                "y": -2.4000000953674318
+            },
+            "size": {
+                "x": 0.44999998807907107,
+                "y": 0.699999988079071
+            },
+            "rotation": 0.0,
+            "blocksVacuum": true
+        },
+        {
+            "name": "Full bed",
+            "kind": 1,
+            "center": {
+                "x": 1.4250001907348633,
+                "y": -3.0
+            },
+            "size": {
+                "x": 1.399999976158142,
+                "y": 1.9500000476837159
+            },
+            "rotation": 90.0,
+            "blocksVacuum": false
+        },
+        {
+            "name": "Dresser",
+            "kind": 4,
+            "center": {
+                "x": -0.3000001907348633,
+                "y": -3.6700000762939455
+            },
+            "size": {
+                "x": 1.0,
+                "y": 0.44999998807907107
+            },
+            "rotation": 0.0,
+            "blocksVacuum": true
+        },
+        {
+            "name": "Vanity",
+            "kind": 4,
+            "center": {
+                "x": 3.5,
+                "y": -3.6500000953674318
+            },
+            "size": {
+                "x": 1.2000000476837159,
+                "y": 0.5
+            },
+            "rotation": 0.0,
+            "blocksVacuum": true
+        },
+        {
+            "name": "Shower",
+            "kind": 5,
+            "center": {
+                "x": 3.9499998092651369,
+                "y": -2.4000000953674318
+            },
+            "size": {
+                "x": 0.8999999761581421,
+                "y": 0.8999999761581421
+            },
+            "rotation": 0.0,
+            "blocksVacuum": true
+        },
+        {
+            "name": "Toilet",
+            "kind": 5,
+            "center": {
+                "x": 2.875,
+                "y": -2.4000000953674318
+            },
+            "size": {
+                "x": 0.44999998807907107,
+                "y": 0.699999988079071
+            },
+            "rotation": 0.0,
+            "blocksVacuum": true
+        },
+        {
+            "name": "Washer",
+            "kind": 5,
+            "center": {
+                "x": 5.0,
+                "y": -3.549999952316284
+            },
+            "size": {
+                "x": 0.699999988079071,
+                "y": 0.699999988079071
+            },
+            "rotation": 0.0,
+            "blocksVacuum": true
+        },
+        {
+            "name": "Dryer",
+            "kind": 5,
+            "center": {
+                "x": 5.800000190734863,
+                "y": -3.549999952316284
+            },
+            "size": {
+                "x": 0.699999988079071,
+                "y": 0.699999988079071
+            },
+            "rotation": 0.0,
+            "blocksVacuum": true
+        }
+    ],
+    "wallThickness": 0.11999999731779099,
+    "wallColor": {
+        "r": 0.2199999988079071,
+        "g": 0.23999999463558198,
+        "b": 0.28999999165534975,
+        "a": 1.0
+    },
+    "robotSpawn": {
+        "x": -5.0,
+        "y": 1.1999998092651368
+    }
+}

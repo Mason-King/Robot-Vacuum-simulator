@@ -175,14 +175,15 @@ namespace RobotVacuum.Tests
         {
             const float target = 2f;
 
-            // Both cleanliness views span 0 to the configured scalar; coverage spans 0 to twice the target.
-            Assert.AreEqual(0.5f, HeatmapColors.Normalize(HeatmapMode.FloorCleanliness, 0f, 2f, target, 2f), 1e-5f);
+            // Cleanliness spans 0 to the target, whatever the scalar; OverCoverage spans 0 to the configured scalar;
+            // coverage spans 0 to twice the target.
+            Assert.AreEqual(1f, HeatmapColors.Normalize(HeatmapMode.FloorCleanliness, 0f, 2f, target, 2f), 1e-5f);
+            Assert.AreEqual(0.5f, HeatmapColors.Normalize(HeatmapMode.FloorCleanliness, 0f, 1f, target, 4f), 1e-5f);
+            Assert.AreEqual(1f, HeatmapColors.Normalize(HeatmapMode.FloorCleanliness, 0f, 8f, target, 4f), 1e-5f);
             Assert.AreEqual(0.5f, HeatmapColors.Normalize(HeatmapMode.FloorCoverage, 2f, 0f, target), 1e-5f);
             Assert.AreEqual(0.5f, HeatmapColors.Normalize(HeatmapMode.FloorOverCoverage, 0f, 2f, target, 2f), 1e-5f);
             Assert.AreEqual(1f, HeatmapColors.Normalize(HeatmapMode.FloorOverCoverage, 0f, 4f, target, 2f), 1e-5f);
-
-            Assert.AreEqual(0.25f, HeatmapColors.Normalize(HeatmapMode.FloorCleanliness, 0f, 2f, target, 4f), 1e-5f);
-            Assert.AreEqual(1f, HeatmapColors.Normalize(HeatmapMode.FloorCleanliness, 0f, 8f, target, 4f), 1e-5f);
+            Assert.AreEqual(0.25f, HeatmapColors.Normalize(HeatmapMode.FloorOverCoverage, 0f, 2f, target, 4f), 1e-5f);
 
             // Coverage reads dwell, the other two read cleanliness.
             Assert.AreEqual(0f, HeatmapColors.Normalize(HeatmapMode.FloorCoverage, 0f, 4f, target));
@@ -210,13 +211,25 @@ namespace RobotVacuum.Tests
         }
 
         [Test]
-        public void CleanlinessAndOvercoverageShareIndigoMaxPalette()
+        public void CleanlinessAndOvercoverage_ShowDifferentThings()
         {
-            var cleanliness = HeatmapColors.Palette(HeatmapMode.FloorCleanliness, 2f);
-            var overcoverage = HeatmapColors.Palette(HeatmapMode.FloorOverCoverage, 2f);
+            const float target = 2f, scalar = 2f;
 
-            CollectionAssert.AreEqual(overcoverage, cleanliness);
-            Assert.AreEqual(new Color32(74, 0, 130, 217), cleanliness[cleanliness.Length - 1]);
+            // Same colour at the target (indigo); only the opacity differs, since OverCoverage's range runs on past it...
+            Color32 overAtTarget = HeatmapColors.Evaluate(HeatmapMode.FloorOverCoverage, 0f, target, target, scalar);
+            Color32 cleanAtTarget = HeatmapColors.Evaluate(HeatmapMode.FloorCleanliness, 0f, target, target, scalar);
+            Assert.AreEqual(new Color32(overAtTarget.r, overAtTarget.g, overAtTarget.b, 255),
+                new Color32(cleanAtTarget.r, cleanAtTarget.g, cleanAtTarget.b, 255));
+
+            // ...but past it Cleanliness stays at "clean" while OverCoverage goes on into the warm colours.
+            Assert.AreEqual(HeatmapColors.Evaluate(HeatmapMode.FloorCleanliness, 0f, target, target, scalar),
+                HeatmapColors.Evaluate(HeatmapMode.FloorCleanliness, 0f, target * 2f, target, scalar));
+            Assert.AreNotEqual(HeatmapColors.Evaluate(HeatmapMode.FloorOverCoverage, 0f, target, target, scalar),
+                HeatmapColors.Evaluate(HeatmapMode.FloorOverCoverage, 0f, target * 2f, target, scalar));
+
+            // Half the target: half way along Cleanliness, a quarter of the way along OverCoverage.
+            Assert.AreNotEqual(HeatmapColors.Evaluate(HeatmapMode.FloorOverCoverage, 0f, target * 0.5f, target, scalar),
+                HeatmapColors.Evaluate(HeatmapMode.FloorCleanliness, 0f, target * 0.5f, target, scalar));
         }
 
         [Test]
@@ -225,7 +238,9 @@ namespace RobotVacuum.Tests
             foreach (HeatmapMode mode in System.Enum.GetValues(typeof(HeatmapMode)))
             {
                 var palette = HeatmapColors.Palette(mode, 2f);
-                Assert.AreEqual(new Color32(74, 0, 130, 217), palette[palette.Length - 1], mode.ToString());
+                // Cleanliness tops out at the target's indigo; the others at the warm spectrum's indigo.
+                var top = mode == HeatmapMode.FloorCleanliness ? new Color32(75, 0, 130, 217) : new Color32(74, 0, 130, 217);
+                Assert.AreEqual(top, palette[palette.Length - 1], mode.ToString());
             }
         }
 

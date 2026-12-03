@@ -54,7 +54,8 @@ namespace RobotVacuum.Tests
             try
             {
                 FloorType hardwood = palette.Get(0);
-                FloorType highCarpet = palette.Get(4);
+                FloorType highCarpet = palette.Get(3);
+                Assert.AreEqual("High Carpet", highCarpet.Label);
                 battery.ConsumeWork(1f, 0f, hardwood.energyCostMultiplier);
                 float hardwoodCharge = battery.CurrentCharge;
 

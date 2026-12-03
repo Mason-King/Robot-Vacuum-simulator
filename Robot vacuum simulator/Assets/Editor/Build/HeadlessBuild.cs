@@ -37,9 +37,7 @@ namespace RobotVacuum.EditorTools
             string path = ArgValue("-customBuildPath") ?? Environment.GetEnvironmentVariable("HEADLESS_BUILD_PATH") ?? DefaultPath;
             // The container entrypoint looks for *.x86_64, so make sure the executable has that name.
             if (!path.EndsWith(".x86_64", StringComparison.OrdinalIgnoreCase)) path += ".x86_64";
-            // GameCI passes a path relative to the repository root; the editor resolves relative paths against the project.
-            string workspace = Environment.GetEnvironmentVariable("GITHUB_WORKSPACE");
-            if (!Path.IsPathRooted(path) && !string.IsNullOrEmpty(workspace)) path = Path.Combine(workspace, path);
+            // Relative paths resolve against the project folder, like DefaultPath (GameCI passes an absolute path).
             var report = Build(path);
             if (Application.isBatchMode) EditorApplication.Exit(report.summary.result == BuildResult.Succeeded ? 0 : 1);
         }

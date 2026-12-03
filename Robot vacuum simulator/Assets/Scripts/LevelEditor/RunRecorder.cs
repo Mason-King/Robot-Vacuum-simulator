@@ -32,6 +32,9 @@ namespace RobotVacuum.LevelEditor
         public List<float> y = new List<float>();
         public List<float> heading = new List<float>();
         public List<float> battery = new List<float>();
+
+        /// <summary>The battery's capacity at each sample: it changes when the simulator's bar changes it. Older replays have none.</summary>
+        public List<float> batteryCapacity = new List<float>();
         public List<float> coverage = new List<float>();
         public List<ReplayKeyframe> keyframes = new List<ReplayKeyframe>();
         public int mapWidth;
@@ -145,6 +148,7 @@ namespace RobotVacuum.LevelEditor
         readonly RunReport report;
         readonly float telemetryInterval;
         readonly VacuumSettings vacuumOverride;
+        readonly string configurationJson; // the configuration the run started with, for configuration.json
         readonly StringBuilder telemetry = new StringBuilder();
         readonly List<CellEvent> cellEvents = new List<CellEvent>();
         readonly RunReplay replay = new RunReplay();
@@ -191,13 +195,17 @@ namespace RobotVacuum.LevelEditor
         /// <summary>Starts recording the session's current run. Call it as the run begins, before it moves.</summary>
         /// <param name="telemetryIntervalOverride">Simulated seconds between telemetry samples; 0 or less uses the GUI's SimConfig.</param>
         /// <param name="vacuumOverride">The vacuum settings to record in the summary; null uses the GUI's SimConfig.</param>
+        /// <param name="jobFloorEfforts">For a headless job's run: its floor efforts. Given, the run's configuration.json is
+        /// described from the job alone, not the desktop app's saved configuration.</param>
         public RunRecorder(SimWorld world, string batchId = null, int trial = 0, bool headless = false,
-            float telemetryIntervalOverride = 0f, VacuumSettings vacuumOverride = null)
+            float telemetryIntervalOverride = 0f, VacuumSettings vacuumOverride = null, List<SimConfig.FloorEffort> jobFloorEfforts = null)
         {
             this.world = world;
             int seed = world.Seed;
             telemetryInterval = telemetryIntervalOverride > 0f ? telemetryIntervalOverride : SimConfig.TelemetryInterval;
             this.vacuumOverride = vacuumOverride;
+            configurationJson = SimConfig.DescribeRun(world.Session?.Settings, seed, telemetryInterval,
+                vacuumOverride ?? SimConfig.Vacuum, jobFloorEfforts, fromJob: jobFloorEfforts != null);
 
             report = new RunReport
             {
@@ -434,6 +442,7 @@ namespace RobotVacuum.LevelEditor
             replay.y.Add(position.y);
             replay.heading.Add(heading);
             replay.battery.Add(charge);
+            replay.batteryCapacity.Add(world.Battery != null ? world.Battery.Capacity : 0f);
             replay.coverage.Add(coverage);
         }
 
@@ -451,6 +460,7 @@ namespace RobotVacuum.LevelEditor
             replay.y = Halve(replay.y);
             replay.heading = Halve(replay.heading);
             replay.battery = Halve(replay.battery);
+            replay.batteryCapacity = Halve(replay.batteryCapacity);
             replay.coverage = Halve(replay.coverage);
             replay.sampleInterval *= 2f;
         }
@@ -587,7 +597,7 @@ namespace RobotVacuum.LevelEditor
                 string folder = report.dataFolder;
 
                 File.WriteAllText(Path.Combine(folder, "summary.json"), JsonUtility.ToJson(report, true));
-                File.WriteAllText(Path.Combine(folder, "configuration.json"), SimConfig.ToJson());
+                File.WriteAllText(Path.Combine(folder, "configuration.json"), configurationJson);
                 File.WriteAllText(Path.Combine(folder, "telemetry.csv"), telemetry.ToString());
                 File.WriteAllText(RunReplay.PathIn(folder), JsonUtility.ToJson(replay));
 

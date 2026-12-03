@@ -61,8 +61,18 @@ namespace RobotVacuum.LevelEditor
         bool stopPaused;            // the simulation is paused because the run is held at a stop
         Label seedLabel;
         SimViewControl view;        // zoom and pan of the floor plan
+        Label roomTip;              // the room under the pointer and how clean it is
+        VisualElement placePreview; // the furniture being placed, under the pointer
+        Vector2 hoverAt;            // the pointer, in the view layer's coordinates
+        bool hovering;
+        Obstacle placing;           // furniture waiting for a click on the floor: a new piece, or a copy of one being moved
+        Obstacle moving;            // the piece being moved (placing is its copy), or null when adding
+        float placingRotation;
 
-        VacuumSettings Settings => SimConfig.Vacuum;
+        // The vacuum settings this visit to the simulator runs with: a copy of the saved configuration, so the bar's
+        // changes apply to these runs (and are logged) without changing the configuration itself (2.16).
+        VacuumSettings runVacuum;
+        VacuumSettings Settings => runVacuum ??= VacuumSettings.CopyOf(SimConfig.Vacuum);
         LevelData Level => level;
         float SimTime => world != null ? world.SimTime : 0f;
 
@@ -84,6 +94,26 @@ namespace RobotVacuum.LevelEditor
 
             // Behind the bars: zoom and pan for the floor plan (display only).
             view = new SimViewControl(screen, ViewBounds);
+            view.Hovered += (_, local) =>
+            {
+                hoverAt = local;
+                hovering = true;
+                UpdateHover();
+            };
+            view.HoverEnded += () =>
+            {
+                hovering = false;
+                UpdateHover();
+            };
+            view.Clicked = TryPlace;
+
+            // Above the view, below the bars: neither catches the pointer.
+            placePreview = Ui.Div(screen, "le-run-place");
+            placePreview.pickingMode = PickingMode.Ignore;
+            Ui.SetVisible(placePreview, false);
+            roomTip = Ui.Text(screen, string.Empty, "le-tooltip le-run-room-tip");
+            roomTip.pickingMode = PickingMode.Ignore;
+            screen.schedule.Execute(UpdateHover).Every(250); // the room keeps getting cleaner, the camera may move
 
             speed = SimLauncher.TakeRerunSpeed() ?? speed; // Run Again keeps the speed the last run was played at
             BuildControls(Ui.Div(screen, "le-float le-run-bar"));
@@ -133,8 +163,8 @@ namespace RobotVacuum.LevelEditor
             world = session != null ? new SimWorld(session) : null;
             if (world == null || world.Robot == null) return;
 
-            world.ApplyVacuumSettings();
-            recorder = new RunRecorder(world);
+            Settings.ApplyTo(world.Robot, world.Battery);
+            recorder = new RunRecorder(world, vacuumOverride: Settings);
             saved = false;
             escaped = false;
             offFloorSince = -1f;
@@ -182,7 +212,7 @@ namespace RobotVacuum.LevelEditor
 
             VisualElement furnitureButton = null;
             furnitureButton = Ui.Button(bar, "Furniture", IconKind.Obstacle, () => ShowFurniture(furnitureButton), "le-btn--ghost");
-            Ui.Tooltip(furnitureButton, "Change or remove furniture mid-run. Changes are logged.");
+            Ui.Tooltip(furnitureButton, "Add, change or remove furniture mid-run. Changes are logged.");
 
             var finish = Ui.Button(bar, "Finish", IconKind.Check, Finish, "le-btn--primary");
             Ui.Tooltip(finish, "End the run and see its analysis");
@@ -593,15 +623,16 @@ namespace RobotVacuum.LevelEditor
             var units = new Segmented(new[] { "Imperial (ft)", "Metric (m)" }, Settings.useFeet ? 0 : 1);
             units.SelectionChanged += index =>
             {
-                SimConfig.UseFeet = index == 0;
+                SimConfig.UseFeet = index == 0; // a display choice: saved for every screen
+                Settings.useFeet = index == 0;
                 ShowVacuumSettings(anchor); // rebuild so the slider read-outs switch unit too
             };
             panel.Add(units);
 
             AddVacuumSetting(panel, "Drive speed", 0.05f, 2f, Settings.driveSpeed, Settings.FormatSpeed,
-                value => Settings.driveSpeed = value);
+                value => Settings.driveSpeed = value).InputScale = Ui.LengthInputScale;
             AddVacuumSetting(panel, "Reverse speed", 0.05f, 1.5f, Settings.reverseSpeed, Settings.FormatSpeed,
-                value => Settings.reverseSpeed = value);
+                value => Settings.reverseSpeed = value).InputScale = Ui.LengthInputScale;
             AddVacuumSetting(panel, "Turn speed", 30f, 720f, Settings.turnSpeed, value => $"{value:0} °/s",
                 value => Settings.turnSpeed = value);
             var capacity = AddVacuumSetting(panel, "Battery capacity", 10f, Battery.MaxCapacity, Settings.batteryCapacity, VacuumSettings.FormatCapacity,
@@ -678,13 +709,12 @@ namespace RobotVacuum.LevelEditor
             Ui.Text(parent, label, "le-field-label");
 
             float current = value;
-            var slider = new ValueSlider(min, max, value, format, true);
+            var slider = new ValueSlider(min, max, value, format, true) { Label = label };
             slider.ValueChanged += next =>
             {
                 recorder?.LogParameter(label, format(current), format(next));
                 current = next;
                 store(next);
-                SimConfig.Save();
                 if (world?.Robot != null) Settings.ApplyTo(world.Robot, world.Battery);
             };
             parent.Add(slider);
@@ -693,9 +723,22 @@ namespace RobotVacuum.LevelEditor
 
         // ---------------------------------------------------------------- furniture
 
+        /// <summary>Kinds that can be added mid-run (the cat is a moving actor, and stairs belong to the floor plan).</summary>
+        static readonly ObstacleKind[] AddableKinds =
+        {
+            ObstacleKind.Sofa, ObstacleKind.Bed, ObstacleKind.Table, ObstacleKind.Chair,
+            ObstacleKind.Cabinet, ObstacleKind.Counter, ObstacleKind.Box,
+        };
+
         void ShowFurniture(VisualElement anchor)
         {
-            var entries = new List<MenuEntry> { MenuEntry.Heading("FURNITURE") };
+            if (placing != null) StopPlacing();
+            var entries = new List<MenuEntry>
+            {
+                MenuEntry.Heading("ADD"),
+                MenuEntry.Custom(_ => BuildAddRow()),
+                MenuEntry.Heading("FURNITURE"),
+            };
 
             bool any = false;
             if (Level != null)
@@ -731,6 +774,9 @@ namespace RobotVacuum.LevelEditor
             };
             row.Add(mode);
 
+            Ui.IconButton(row, IconKind.Pen, "Move: click where it should go (R rotates it, Esc leaves it where it is)",
+                () => StartMoving(obstacle), "le-btn--ghost le-btn--small");
+
             Ui.IconButton(row, IconKind.Trash, "Remove for the rest of this run", () =>
             {
                 recorder?.LogParameter($"Furniture: {obstacle.name}", Describe(obstacle.blocksVacuum), "removed");
@@ -743,6 +789,254 @@ namespace RobotVacuum.LevelEditor
         }
 
         static string Describe(bool blocks) => blocks ? "blocks" : "passes under";
+
+        /// <summary>The kind last picked in the Add dropdown, kept for the next time the menu opens.</summary>
+        static ObstacleKind addKind = ObstacleKind.Box;
+
+        /// <summary>A dropdown of the kinds (each with its size and whether it blocks), and a button to start placing it.</summary>
+        VisualElement BuildAddRow()
+        {
+            var row = Ui.Div(null, "le-run-furniture le-run-furniture--add");
+
+            var labels = new List<string>();
+            foreach (var kind in AddableKinds)
+            {
+                var size = Obstacle.DefaultSize(kind);
+                labels.Add($"{Obstacle.DefaultName(kind)}  ·  {Ui.FormatSize(size.x, size.y)}  ·  {Describe(Obstacle.DefaultBlocks(kind))}");
+            }
+
+            var dropdown = new DropdownField(labels, Mathf.Max(0, Array.IndexOf(AddableKinds, addKind)));
+            dropdown.AddToClassList("le-run-furniture__kind");
+            dropdown.RegisterValueChangedCallback(_ => addKind = AddableKinds[Mathf.Max(0, dropdown.index)]);
+            Ui.Tooltip(dropdown, "The furniture to add: its size, and whether it blocks the vacuum or the vacuum drives under it.");
+            row.Add(dropdown);
+
+            var place = Ui.Button(row, "Place", IconKind.Plus, () => StartPlacing(addKind), "le-btn--primary le-btn--small");
+            Ui.Tooltip(place, "Then click on the floor to put it there. R rotates it, Esc cancels.");
+            return row;
+        }
+
+        void StartPlacing(ObstacleKind kind)
+        {
+            overlay?.CloseMenu();
+            placing = new Obstacle
+            {
+                name = Obstacle.DefaultName(kind),
+                kind = kind,
+                size = Obstacle.DefaultSize(kind),
+                blocksVacuum = Obstacle.DefaultBlocks(kind),
+            };
+            moving = null;
+            placingRotation = 0f;
+            overlay?.Toast($"Click on the floor to place the {placing.name.ToLowerInvariant()}. R rotates it, Esc cancels.", durationMs: 6000);
+            UpdateHover();
+        }
+
+        /// <summary>Picks up a piece already in the room: it stays where it is until a click puts it somewhere else.</summary>
+        void StartMoving(Obstacle obstacle)
+        {
+            if (obstacle == null) return;
+            overlay?.CloseMenu();
+            placing = obstacle.Clone();
+            moving = obstacle;
+            placingRotation = obstacle.rotation;
+            overlay?.Toast($"Click where the {obstacle.name} should go. R rotates it, Esc leaves it where it is.", durationMs: 6000);
+            UpdateHover();
+        }
+
+        void StopPlacing()
+        {
+            placing = null;
+            moving = null;
+            UpdateHover();
+        }
+
+        /// <summary>The furniture being placed or moved, centred on <paramref name="levelPoint"/>.</summary>
+        Obstacle Candidate(Vector2 levelPoint)
+        {
+            var candidate = placing.Clone();
+            candidate.center = levelPoint;
+            candidate.rotation = placingRotation;
+            return candidate;
+        }
+
+        static string FormatPlace(Obstacle obstacle) =>
+            $"({obstacle.center.x:0.00}, {obstacle.center.y:0.00}) m, {obstacle.rotation:0}°";
+
+        /// <summary>Why furniture can't go there, or null if it can.</summary>
+        string PlacementProblem(Obstacle candidate)
+        {
+            var corners = candidate.Corners();
+            if (Level.RoomIndexAt(candidate.center) < 0) return "Outside the rooms";
+            foreach (var corner in corners)
+                if (Level.RoomIndexAt(corner) < 0) return "Sticks out of the rooms";
+            if (LevelGeometry.FootprintOverlapsWall(Level, corners)) return "Overlaps a wall";
+            if (LevelGeometry.SpawnOverlapsFurniture(Level, candidate)) return "Covers the dock: the vacuum couldn't get home";
+
+            var robot = world?.Robot;
+            if (robot != null)
+            {
+                Vector2 at = robot.LevelPosition;
+                float clear = robot.Radius + 0.02f;
+                if (candidate.blocksVacuum)
+                {
+                    if (Poly2D.ContainsPoint(corners, at)) return "On top of the vacuum";
+                    for (int i = 0; i < corners.Count; i++)
+                        if (Poly2D.DistanceToSegment(at, corners[i], corners[(i + 1) % corners.Count], out _) < clear)
+                            return "On top of the vacuum";
+                }
+                else
+                {
+                    // Pass-under furniture stands on legs at its corners.
+                    foreach (var corner in corners)
+                        if (Vector2.Distance(corner, at) < clear + 0.06f) return "A leg would land on the vacuum";
+                }
+            }
+            return null;
+        }
+
+        /// <summary>
+        /// A click on the floor while placing: add the furniture there, or move the piece being moved there, if it fits.
+        /// True when the click was for placing.
+        /// </summary>
+        bool TryPlace(Vector2 worldPoint)
+        {
+            if (placing == null) return false;
+            if (Level == null || world?.Renderer == null)
+            {
+                StopPlacing();
+                return true;
+            }
+
+            var candidate = Candidate(world.Renderer.WorldToLevel(worldPoint));
+            string problem = PlacementProblem(candidate);
+            if (problem != null)
+            {
+                overlay?.Toast($"Can't {(moving != null ? "move" : "place")} it there: {problem.ToLowerInvariant()}.");
+                return true;
+            }
+
+            if (moving != null)
+            {
+                if (!Level.Obstacles.Contains(moving))
+                {
+                    StopPlacing(); // removed meanwhile
+                    return true;
+                }
+                string from = FormatPlace(moving);
+                moving.center = candidate.center;
+                moving.rotation = candidate.rotation;
+                ApplyFurnitureChange();
+                recorder?.LogParameter($"Furniture: {moving.name}", $"at {from}", $"moved to {FormatPlace(moving)}");
+                overlay?.Toast($"{moving.name} moved.");
+                StopPlacing();
+                return true;
+            }
+
+            candidate.name = UniqueFurnitureName(candidate.name);
+            Level.Obstacles.Add(candidate);
+            ApplyFurnitureChange();
+            recorder?.LogParameter($"Furniture: {candidate.name}", "none",
+                $"added at ({candidate.center.x:0.00}, {candidate.center.y:0.00}) m, {candidate.size.x:0.##} × {candidate.size.y:0.##} m, {Describe(candidate.blocksVacuum)}");
+            overlay?.Toast($"{candidate.name} added. Change or remove it from the Furniture menu.");
+            StopPlacing();
+            return true;
+        }
+
+        string UniqueFurnitureName(string name)
+        {
+            bool Taken(string candidate)
+            {
+                foreach (var obstacle in Level.Obstacles)
+                    if (obstacle != null && obstacle.name == candidate) return true;
+                return false;
+            }
+
+            if (!Taken(name)) return name;
+            for (int n = 2; ; n++)
+                if (!Taken($"{name} {n}")) return $"{name} {n}";
+        }
+
+        // ---------------------------------------------------------------- hover read-out
+
+        /// <summary>
+        /// Under the pointer: while placing furniture, its outline (red where it can't go); otherwise the room and its
+        /// cleaning percentage so far. Refreshed as the pointer moves and a few times a second.
+        /// </summary>
+        void UpdateHover()
+        {
+            if (roomTip == null) return;
+            var renderer = world?.Renderer;
+            Vector2? worldPoint = hovering && renderer != null && Level != null ? view.WorldAt(hoverAt) : null;
+            if (!worldPoint.HasValue)
+            {
+                Ui.SetClass(roomTip, "le-tooltip--visible", false);
+                Ui.SetVisible(placePreview, false);
+                return;
+            }
+
+            Vector2 levelPoint = renderer.WorldToLevel(worldPoint.Value);
+            string text;
+            if (placing != null)
+            {
+                var candidate = Candidate(levelPoint);
+                string problem = PlacementProblem(candidate);
+                ShowPreview(candidate, problem == null);
+                text = problem ?? (moving != null
+                    ? $"Move the {candidate.name} here · R rotates · Esc leaves it"
+                    : $"Place the {candidate.name.ToLowerInvariant()} here · R rotates · Esc cancels");
+            }
+            else
+            {
+                Ui.SetVisible(placePreview, false);
+                int roomIndex = Level.RoomIndexAt(levelPoint);
+                var room = Level.GetRoom(roomIndex);
+                float cleaned = room != null && world.Cleaning != null ? world.Cleaning.CoverageOfRoom(roomIndex) : -1f;
+                if (room == null || cleaned < 0f)
+                {
+                    Ui.SetClass(roomTip, "le-tooltip--visible", false);
+                    return;
+                }
+                string name = string.IsNullOrEmpty(room.name) ? $"Room {roomIndex + 1}" : room.name;
+                text = $"{name} · {cleaned:0.0}% cleaned";
+            }
+
+            roomTip.text = text;
+            roomTip.style.left = hoverAt.x + 16f;
+            roomTip.style.top = hoverAt.y + 18f;
+            Ui.SetClass(roomTip, "le-tooltip--visible", true);
+        }
+
+        /// <summary>Draws the outline of the furniture being placed or moved, at its true size and angle.</summary>
+        void ShowPreview(Obstacle candidate, bool fits)
+        {
+            var renderer = world.Renderer;
+            var corners = candidate.Corners();
+            var local = new Vector2[corners.Count];
+            for (int i = 0; i < corners.Count; i++)
+            {
+                Vector2? point = view.LocalOf(renderer.LevelToWorld(corners[i]));
+                if (!point.HasValue)
+                {
+                    Ui.SetVisible(placePreview, false);
+                    return;
+                }
+                local[i] = point.Value;
+            }
+
+            // Corners run round the rectangle: 0→1 is its width, 1→2 its depth. Size it unrotated about its centre,
+            // then turn it (screen y points down, so the angle is read off the screen-space edge directly).
+            Vector2 centre = (local[0] + local[2]) * 0.5f;
+            Vector2 widthEdge = local[1] - local[0];
+            float width = widthEdge.magnitude, depth = (local[2] - local[1]).magnitude;
+            placePreview.style.left = centre.x - width * 0.5f;
+            placePreview.style.top = centre.y - depth * 0.5f;
+            placePreview.style.width = width;
+            placePreview.style.height = depth;
+            placePreview.style.rotate = new Rotate(new Angle(Mathf.Atan2(widthEdge.y, widthEdge.x) * Mathf.Rad2Deg, AngleUnit.Degree));
+            Ui.SetClass(placePreview, "le-run-place--blocked", !fits);
+            Ui.SetVisible(placePreview, true);
+        }
 
         /// <summary>Rebuilds furniture colliders and re-marks the floor it blocks, keeping cleaning progress.</summary>
         void ApplyFurnitureChange()
@@ -768,8 +1062,20 @@ namespace RobotVacuum.LevelEditor
             panel.visualTree.RegisterCallback<KeyDownEvent>(evt => view?.OnKeyDown(evt), TrickleDown.TrickleDown);
             panel.visualTree.RegisterCallback<KeyDownEvent>(evt =>
             {
+                if (placing != null && evt.keyCode == KeyCode.R)
+                {
+                    placingRotation = Mathf.Repeat(placingRotation + 90f, 360f);
+                    UpdateHover();
+                    evt.StopPropagation();
+                    return;
+                }
                 if (evt.keyCode != KeyCode.Escape) return;
                 if (overlay != null && overlay.Dismiss()) return;
+                if (placing != null)
+                {
+                    StopPlacing();
+                    return;
+                }
                 Leave();
             }, TrickleDown.TrickleDown);
         }

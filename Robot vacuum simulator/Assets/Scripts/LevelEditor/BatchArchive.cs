@@ -452,7 +452,7 @@ namespace RobotVacuum.LevelEditor
             catch (Exception) { return null; }
         }
 
-        /// <summary>Deletes a batch's file and every trial's data folder.</summary>
+        /// <summary>Deletes a batch's file and every trial's data folder the app made (an imported campaign's own files stay).</summary>
         public static void Delete(string batchId, string folder = null)
         {
             folder ??= DefaultFolder;
@@ -472,7 +472,8 @@ namespace RobotVacuum.LevelEditor
             {
                 try
                 {
-                    if (!string.IsNullOrEmpty(trial.dataFolder) && Directory.Exists(trial.dataFolder)) Directory.Delete(trial.dataFolder, true);
+                    if (RunHistory.MayDeleteData(trial.dataFolder, batch.source) && Directory.Exists(trial.dataFolder))
+                        Directory.Delete(trial.dataFolder, true);
                 }
                 catch (Exception exception)
                 {

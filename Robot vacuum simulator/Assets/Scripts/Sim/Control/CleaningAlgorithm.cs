@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.IO;
 using System.Linq;
 using RobotVacuum.AlgorithmApi;
 using RobotVacuum.Algorithms;
@@ -216,6 +217,52 @@ namespace RobotVacuum.Sim.Control
 
         /// <summary>What <see cref="Fingerprint"/> gives for an algorithm that isn't loaded.</summary>
         public const string NotLoaded = "not loaded";
+
+        // ---- Hover blurbs ------------------------------------------------------------------------
+
+        static readonly Dictionary<string, string> builtInBlurbs = new Dictionary<string, string>
+        {
+            { RandomBounceId, "Drives straight until it hits something, then turns a random amount and carries on." },
+            { BoustrophedonSweep.Id, "Parallel back-and-forth lanes for fast coverage." },
+            { BoustrophedonCrawl.Id, "Parallel back-and-forth lanes, slower and more thorough." },
+            { Sheep.Id, "Greedy. Always moves to the nearest uncleaned patch, so the cleaned area grows outward in a contiguous amoeba pattern." },
+            { Mouse.Id, "Follows the walls to outline each room, then spirals inward, one room at a time." },
+        };
+
+        /// <summary>
+        /// The short description shown when the pointer rests on an algorithm in a list. A built-in has a fixed
+        /// sentence; a custom algorithm is described only from what the simulator knows of it (its file or folder,
+        /// when that was last modified, its id and its fingerprint), never from anything its author wrote.
+        /// </summary>
+        public static string Blurb(AlgorithmEntry entry)
+        {
+            if (entry == null) return null;
+            if (entry.BuiltIn) return builtInBlurbs.TryGetValue(entry.Id, out string text) ? text : null;
+
+            string modified = LastModified(entry.Origin);
+            string first = "Custom algorithm \u00b7 " + entry.Origin + (modified != null ? " \u00b7 modified " + modified : "");
+            return first + "\nID " + entry.Id + " \u00b7 fingerprint " + Fingerprint(entry.Id);
+        }
+
+        /// <summary>When a plugin's file (or, for a folder, its newest .cs file) was last written, as yyyy-MM-dd; null if unknown.</summary>
+        static string LastModified(string origin)
+        {
+            try
+            {
+                string path = Path.Combine(Folder, origin);
+                if (File.Exists(path)) return File.GetLastWriteTime(path).ToString("yyyy-MM-dd");
+                if (Directory.Exists(path))
+                {
+                    var files = Directory.GetFiles(path, "*.cs", SearchOption.AllDirectories);
+                    if (files.Length > 0) return files.Max(File.GetLastWriteTime).ToString("yyyy-MM-dd");
+                }
+            }
+            catch (Exception)
+            {
+                // An unreadable file just goes without a date.
+            }
+            return null;
+        }
 
         public static bool SupportsSlam(string id) => Find(id)?.SupportsSlam ?? false;
 

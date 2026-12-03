@@ -23,7 +23,7 @@ namespace RobotVacuum.Tests
     /// through a wall, and the step is 0.02 s every time.
     ///
     /// Also: the same seed passes every collision check at 1×, 10× and 100× (2.5), with any drift between the runs
-    /// logged (a known limitation, see the test plan), and a run held at a stop and resumed at speed carries on from
+    /// logged (a known limitation, see SameSeed_EverySpeedIsClean_DriftLogged), and a run held at a stop and resumed at speed carries on from
     /// where it was, still clear of the walls (BodyHold).
     /// </summary>
     [Category("Collision")]
@@ -182,11 +182,12 @@ namespace RobotVacuum.Tests
         /// Every speed must pass every collision check.
         ///
         /// Known limitation, logged as <c>[Collision drift]</c> and not asserted: at accelerated speed, runs where the
-        /// robot hits a cat can drift apart. Our code hands Box2D identical inputs at every step, but under Unity's
-        /// automatic physics stepping the engine's result when a new contact begins can differ in the last bits of a
-        /// float depending on how steps fall into rendered frames, which varies with real time. Every run stays
-        /// physically valid and collision-clean. Fixing it would mean stepping physics from our own code, a production
-        /// change not taken (see the Collision Suite 3.2 test plan).
+        /// robot hits a cat can drift apart. Our code hands Box2D identical inputs at every step; what differs is the
+        /// order Box2D solves a body's contacts in, which comes from collider ids the shared physics world recycles
+        /// from earlier runs in the process. So it is the run's position in the process, not the speed, that matters
+        /// (identical runs back to back split too). Every run stays physically valid and collision-clean. Fixing it
+        /// would mean a physics world per run, a production change not taken (cloud/README.md, "Known limitation:
+        /// runs with cats").
         /// </summary>
         [UnityTest]
         public IEnumerator SameSeed_EverySpeedIsClean_DriftLogged()

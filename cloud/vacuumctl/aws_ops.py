@@ -414,7 +414,6 @@ class Cloud:
         self._put_json(bucket, self._key(campaign_id, "campaign_results.json"), results)
         log(stats.format_table(results))
         log(f"Results: {path}")
-        log("To see it in the simulator: Analysis > Import results.")
 
         # The report shows each algorithm's median run as a heatmap: fetch just those few PNGs.
         from . import report

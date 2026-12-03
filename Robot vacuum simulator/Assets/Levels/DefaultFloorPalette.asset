@@ -17,6 +17,7 @@ MonoBehaviour:
   pattern: 5
   traversable: 1
   speedMultiplier: 0.75
+  energyCostMultiplier: 1.55
   cleaningEffort: 2
   soilingRate: 1.3
   stepHeight: 0.015
@@ -38,6 +39,7 @@ MonoBehaviour:
   pattern: 1
   traversable: 1
   speedMultiplier: 1
+  energyCostMultiplier: 1
   cleaningEffort: 0.8
   soilingRate: 1
   stepHeight: 0
@@ -59,6 +61,7 @@ MonoBehaviour:
   pattern: 2
   traversable: 1
   speedMultiplier: 1
+  energyCostMultiplier: 0.9
   cleaningEffort: 0.7
   soilingRate: 1.2
   stepHeight: 0
@@ -124,6 +127,7 @@ MonoBehaviour:
   pattern: 3
   traversable: 1
   speedMultiplier: 0.85
+  energyCostMultiplier: 1.35
   cleaningEffort: 1.6
   soilingRate: 1.4
   stepHeight: 0.008
@@ -166,6 +170,7 @@ MonoBehaviour:
   pattern: 4
   traversable: 1
   speedMultiplier: 0.6
+  energyCostMultiplier: 1.8
   cleaningEffort: 2.4
   soilingRate: 1.6
   stepHeight: 0.02

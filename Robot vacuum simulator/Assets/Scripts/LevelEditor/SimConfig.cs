@@ -209,6 +209,43 @@ namespace RobotVacuum.LevelEditor
         /// <summary>The whole configuration as JSON, for saving next to a run's results.</summary>
         public static string ToJson() => Current.ToJson();
 
+        /// <summary>
+        /// The configuration one run started with, as a run folder's configuration.json records it: the run's own
+        /// algorithm, seed and settings, not whatever the Configuration screen shows. A desktop run lays its settings
+        /// over the saved configuration; a headless job's run (<paramref name="jobVacuum"/> given) is described from
+        /// the job alone, since the desktop app's saved settings played no part in it (2.16).
+        /// </summary>
+        public static string DescribeRun(RunSettings started, int seed, float telemetryInterval,
+            VacuumSettings vacuum = null, List<FloorEffort> jobFloorEfforts = null, bool fromJob = false)
+        {
+            var data = fromJob ? new Data() : Data.Parse(Current.ToJson());
+            if (started != null)
+            {
+                JsonUtility.FromJsonOverwrite(JsonUtility.ToJson(started), data.runSettings);
+                if (started.cellSizeMeters > 0f) data.cellSize = started.cellSizeMeters;
+                bool limited = started.maxSimulatedSeconds > 0f && started.maxSimulatedSeconds < MaxRunLimitSeconds;
+                data.runLimitEnabled = limited;
+                if (limited) data.runLimitSeconds = started.maxSimulatedSeconds;
+            }
+            if (vacuum != null)
+            {
+                bool useFeet = data.vacuum.useFeet;
+                data.vacuum = VacuumSettings.CopyOf(vacuum);
+                data.vacuum.useFeet = fromJob ? vacuum.useFeet : useFeet;
+            }
+            if (fromJob)
+            {
+                data.floorEfforts.Clear();
+                if (jobFloorEfforts != null)
+                    foreach (var effort in jobFloorEfforts)
+                        if (effort != null) data.floorEfforts.Add(new FloorEffort { floor = effort.floor, effort = effort.effort });
+            }
+            data.seed = seed;
+            data.randomSeed = false;
+            if (telemetryInterval > 0f) data.telemetryInterval = telemetryInterval;
+            return data.ToJson();
+        }
+
         /// <summary>Replaces the configuration with one saved earlier. Returns false if the text isn't one.</summary>
         public static bool TryImport(string json)
         {

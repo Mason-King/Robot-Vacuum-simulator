@@ -156,5 +156,5 @@ Shard exit codes are those of the headless build: 0 all runs succeeded, 10 finis
 
 Not covered: the connection is between computers the researcher controls on a trusted network. There is no
 certificate authority; the pairing code is what ties a worker to a client. The worker log is `Worker/worker.log` in the
-simulator's data folder (`%USERPROFILE%\AppData\LocalLow\DefaultCompany\Robot vacuum simulator\Worker` on Windows):
+simulator's data folder (`%USERPROFILE%\AppData\LocalLow\DefaultCompany\VACSim\Worker` on Windows):
 connections, refusals, wrong pairing codes, submissions and every shard start and exit.
