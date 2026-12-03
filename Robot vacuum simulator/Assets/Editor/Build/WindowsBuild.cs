@@ -17,7 +17,7 @@ namespace RobotVacuum.EditorTools
     ///
     /// Menu: Robot Vacuum > Build > Windows.
     /// CI:   Unity -batchmode -quit -projectPath "Robot vacuum simulator" -executeMethod RobotVacuum.EditorTools.WindowsBuild.BuildWindows
-    ///             [-customBuildPath Builds/Windows/RobotVacuum.exe]
+    ///             [-customBuildPath Builds/Windows/RobotVacuum.exe] [-buildVersion 1.2.3]
     /// </summary>
     public static class WindowsBuild
     {
@@ -38,6 +38,9 @@ namespace RobotVacuum.EditorTools
         {
             string path = ArgValue("-customBuildPath") ?? DefaultPath;
             if (!path.EndsWith(".exe", StringComparison.OrdinalIgnoreCase)) path += ".exe";
+            // CI passes -buildVersion 1.2.3 when building a v1.2.3 release tag; other builds keep the project's version.
+            string version = ArgValue("-buildVersion");
+            if (!string.IsNullOrWhiteSpace(version) && version != "none") PlayerSettings.bundleVersion = version;
             var report = Build(path);
             if (Application.isBatchMode) EditorApplication.Exit(report.summary.result == BuildResult.Succeeded ? 0 : 1);
         }

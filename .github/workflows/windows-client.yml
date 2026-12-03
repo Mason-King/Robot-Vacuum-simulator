@@ -1,7 +1,9 @@
 # Windows client - CI (requirements 3.10 and 3.2; C.14 tested releases)
 #
 # On every commit:  the full EditMode + PlayMode test suites (including the 3.2 collision suite)
-#                   ->  Windows client build (1.1.1), uploaded as the windows-client-<sha> artifact.
+#                   ->  Windows client build (1.1.1), uploaded as the windows-client-<sha> artifact (kept 14 days).
+# On a v* tag:      the same, built with the tag as its version, then published as a GitHub Release with
+#                   RobotVacuum-<tag>-windows.zip attached. To release:  git tag v1.0.0 && git push origin v1.0.0
 # The cloud-headless workflow covers the Linux server build and Docker image; this one covers the primary client.
 #
 # Uses the same repository settings as cloud-headless.yml:
@@ -75,6 +77,10 @@ jobs:
       - uses: actions/checkout@v4
         with:
           lfs: true
+      - name: Version from the tag (v1.2.3 -> 1.2.3)
+        id: version
+        if: startsWith(github.ref, 'refs/tags/v')
+        run: echo "version=${GITHUB_REF_NAME#v}" >> "$GITHUB_OUTPUT"
       - uses: actions/cache@v4
         with:
           path: ${{ env.PROJECT_PATH }}/Library
@@ -90,9 +96,38 @@ jobs:
           targetPlatform: StandaloneWindows64
           buildName: RobotVacuum
           buildMethod: RobotVacuum.EditorTools.WindowsBuild.BuildWindows
-          versioning: None
+          # A v1.2.3 tag builds as version 1.2.3; every other commit keeps the project's own version.
+          versioning: ${{ steps.version.outputs.version && 'Custom' || 'None' }}
+          version: ${{ steps.version.outputs.version }}
       - uses: actions/upload-artifact@v4
         with:
           name: windows-client-${{ github.sha }}
           path: build/StandaloneWindows64
           retention-days: 14
+
+  release:
+    name: Publish GitHub Release
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: windows-build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write   # create the release and upload the zip (only this job needs it)
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: windows-client-${{ github.sha }}
+          path: RobotVacuum
+      - name: Zip the Windows client
+        run: |
+          rm -rf RobotVacuum/*_BurstDebugInformation_DoNotShip RobotVacuum/*_BackUpThisFolder_ButDontShipItWithYourGame
+          test -f RobotVacuum/RobotVacuum.exe
+          zip -qr "RobotVacuum-${GITHUB_REF_NAME}-windows.zip" RobotVacuum
+      - name: Create the release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          # A tag with a suffix (v1.0.0-beta.1) is marked as a pre-release.
+          prerelease=()
+          if [[ "$GITHUB_REF_NAME" == *-* ]]; then prerelease=(--prerelease); fi
+          gh release create "$GITHUB_REF_NAME" "RobotVacuum-${GITHUB_REF_NAME}-windows.zip" \
+            --repo "$GITHUB_REPOSITORY" --title "VACSim $GITHUB_REF_NAME" --generate-notes "${prerelease[@]}"
