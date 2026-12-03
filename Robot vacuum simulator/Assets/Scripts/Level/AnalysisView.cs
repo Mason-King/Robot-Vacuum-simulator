@@ -1130,16 +1130,15 @@ namespace RobotVacuum.LevelEditor
         {
             var tile = Ui.Div(parent, "le-kpi");
             Ui.Text(tile, label, "le-kpi__label");
+            var valueLabel = Ui.Text(tile, value, "le-kpi__value");
+            if (tone == "low") valueLabel.AddToClassList("le-kpi__value--low");
+
             if (fraction.HasValue)
             {
                 var track = Ui.Div(tile, "le-kpi__track");
                 var fill = Ui.Div(track, $"le-kpi__fill le-tone--{tone ?? "accent"}");
                 fill.style.width = Length.Percent(Mathf.Clamp01(fraction.Value) * 100f);
             }
-
-            var valueLabel = Ui.Text(tile, value,
-                fraction.HasValue ? "le-kpi__value le-kpi__value--tracked" : "le-kpi__value");
-            if (tone == "low") valueLabel.AddToClassList("le-kpi__value--low");
 
             if (!string.IsNullOrEmpty(note)) Ui.Text(tile, note, "le-kpi__note");
         }

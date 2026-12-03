@@ -1744,12 +1744,19 @@
 
 .le-start__steps {
     flex-direction: row;
+    flex-wrap: wrap;
+    justify-content: center;
+    width: 100%;
+    max-width: 1040px;
     margin-top: 48px;
 }
 
 .le-start__step {
     width: 240px;
-    margin: 0 7px;
+    flex-basis: 240px;
+    flex-shrink: 1;
+    min-width: 0;
+    margin: 0 7px 14px 7px;
     padding: 16px;
     border-radius: 12px;
     border-width: 1px;
@@ -1796,6 +1803,7 @@
     margin-top: 14px;
     font-size: 14px;
     -unity-font-style: bold;
+    white-space: normal;
 }
 
 .le-start__step-text {
@@ -1825,10 +1833,20 @@
 .le-start__step-status {
     flex-grow: 1;
     flex-shrink: 1;
+    min-width: 0;
     font-size: 12px;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
+    white-space: normal;
+}
+
+.le-start__step-title,
+.le-start__step-text,
+.le-start__step-status {
+    translate: 0 4px;
+}
+
+.le-start__step-footer .le-start__step-arrow {
+    flex-shrink: 0;
+    margin-left: 8px;
 }
 
 .le-app .le-start__step-status {
@@ -2612,10 +2630,6 @@
     border-radius: 2px;
     background-color: var(--surface-3);
     overflow: hidden;
-}
-
-.le-kpi__value--tracked {
-    margin-top: 0;
 }
 
 .le-kpi__fill {
