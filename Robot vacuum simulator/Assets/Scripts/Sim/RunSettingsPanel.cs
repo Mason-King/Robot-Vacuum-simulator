@@ -42,6 +42,7 @@ namespace RobotVacuum.Sim.Control
 
             runActive = session != null && session.Runner != null;
             algorithm = new DropdownField("Algorithm", entries.Select(entry => entry.Name).ToList(), algorithmIndex);
+            AlgorithmTips.Attach(algorithm);
             // Mid-run (2.16) the robot switches to the new algorithm at once: it keeps its place and map, and the new
             // algorithm starts from Initialize. One that can't run here (SLAM) is refused and the choice put back.
             algorithm.RegisterValueChangedCallback(evt =>

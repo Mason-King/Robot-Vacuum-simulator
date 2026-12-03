@@ -346,6 +346,7 @@ namespace RobotVacuum.LevelEditor
                     var line = Ui.Div(algorithmList, "le-batch-algorithm-row");
 
                     var dropdown = new DropdownField(names, Mathf.Max(0, entries.FindIndex(entry => entry.Id == chosen[row])));
+                    AlgorithmTips.Attach(dropdown);
                     dropdown.RegisterValueChangedCallback(_ =>
                     {
                         if (dropdown.index >= 0 && dropdown.index < entries.Count) chosen[row] = entries[dropdown.index].Id;

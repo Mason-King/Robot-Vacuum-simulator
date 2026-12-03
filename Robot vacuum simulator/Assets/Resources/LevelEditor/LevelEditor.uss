@@ -1286,6 +1286,12 @@
     opacity: 1;
 }
 
+/* Algorithm blurbs in the algorithm dropdowns: two sizes up from the plain tooltip, a little wider to match. */
+.le-tooltip.le-tooltip--algorithm {
+    font-size: 14px;
+    max-width: 330px;
+}
+
 .le-menu {
     position: absolute;
     min-width: 210px;

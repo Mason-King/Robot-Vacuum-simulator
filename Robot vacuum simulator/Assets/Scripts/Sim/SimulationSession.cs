@@ -277,6 +277,17 @@ namespace RobotVacuum.Sim
         public void Finish() => EndIfNotEnded(RunStopEvent_Finished);
 
         /// <summary>
+        /// Ends and saves a run that is still going, now, with the given reason: for a caller with its own stop rule
+        /// (a batch's time limit, say), so the run is recorded with what ended it and at the simulated time it ended,
+        /// not as stopped by the user when it is later closed. Does not raise <see cref="Finished"/> (the caller asked
+        /// for it). Nothing if the run isn't going.
+        /// </summary>
+        public void EndAs(RunEndReason reason, string message)
+        {
+            if (State == Phase.Running) EndRun(reason, message, raiseFinished: false, RunStopEvent_Terminated);
+        }
+
+        /// <summary>
         /// Ends the current run if it is still going (recorded as stopped by user, with everything up to that
         /// moment saved) or held at a stop (recorded with that stop's reason), tears everything down and puts the
         /// time scale back as it was before the session.

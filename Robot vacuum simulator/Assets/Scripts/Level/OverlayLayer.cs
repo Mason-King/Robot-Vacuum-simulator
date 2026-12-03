@@ -63,6 +63,7 @@ namespace RobotVacuum.LevelEditor
         readonly Label toastActionLabel;
 
         IVisualElementScheduledItem tooltipTimer;
+        string tooltipVariant;
         IVisualElementScheduledItem toastTimer;
         Action toastCallback;
 
@@ -105,12 +106,13 @@ namespace RobotVacuum.LevelEditor
 
         // ---------------------------------------------------------------- tooltip
 
-        public void ScheduleTooltip(VisualElement target, string text, TooltipSide side)
+        /// <param name="variantClass">An extra USS class for this tooltip only (e.g. a larger font), or null for the plain look.</param>
+        public void ScheduleTooltip(VisualElement target, string text, TooltipSide side, string variantClass = null)
         {
             tooltipTimer?.Pause();
             if (dialogBackdrop != null) return;
 
-            tooltipTimer = schedule.Execute(() => ShowTooltip(target, text, side)).StartingIn(TooltipDelayMs);
+            tooltipTimer = schedule.Execute(() => ShowTooltip(target, text, side, variantClass)).StartingIn(TooltipDelayMs);
         }
 
         public void HideTooltip()
@@ -119,9 +121,13 @@ namespace RobotVacuum.LevelEditor
             tooltipLabel.RemoveFromClassList("le-tooltip--visible");
         }
 
-        void ShowTooltip(VisualElement target, string text, TooltipSide side)
+        void ShowTooltip(VisualElement target, string text, TooltipSide side, string variantClass)
         {
             if (target.panel == null) return;
+
+            if (tooltipVariant != null) tooltipLabel.RemoveFromClassList(tooltipVariant);
+            tooltipVariant = string.IsNullOrEmpty(variantClass) ? null : variantClass;
+            if (tooltipVariant != null) tooltipLabel.AddToClassList(tooltipVariant);
 
             tooltipLabel.text = text;
             var bounds = this.WorldToLocal(target.worldBound);
