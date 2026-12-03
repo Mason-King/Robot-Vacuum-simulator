@@ -16,10 +16,19 @@ on:
   push:
   pull_request:
   workflow_dispatch:
+    inputs:
+      commit:
+        description: "Commit SHA to test and build (blank = the branch you run it on)"
+        required: false
+        default: ""
+
+# A run started for a specific commit is named after it; other runs keep GitHub's default name.
+run-name: ${{ inputs.commit && format('Build of {0}', inputs.commit) || '' }}
 
 concurrency:
   # head_ref for PRs, so a push and the PR run for the same branch share a group and don't both run.
-  group: windows-client-${{ github.head_ref || github.ref }}
+  # A manual run for a specific commit gets its own group, so several can run side by side.
+  group: windows-client-${{ github.head_ref || github.ref }}${{ inputs.commit && format('-{0}', inputs.commit) || '' }}
   cancel-in-progress: true
 
 permissions:
@@ -44,6 +53,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           lfs: true
+          ref: ${{ inputs.commit }}   # blank = the commit that triggered the run
       - uses: actions/cache@v4
         with:
           path: ${{ env.PROJECT_PATH }}/Library
@@ -77,6 +87,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           lfs: true
+          ref: ${{ inputs.commit }}   # blank = the commit that triggered the run
       - name: Version from the tag (v1.2.3 -> 1.2.3)
         id: version
         if: startsWith(github.ref, 'refs/tags/v')
@@ -101,7 +112,7 @@ jobs:
           version: ${{ steps.version.outputs.version }}
       - uses: actions/upload-artifact@v4
         with:
-          name: windows-client-${{ github.sha }}
+          name: windows-client-${{ inputs.commit || github.sha }}
           path: build/StandaloneWindows64
           retention-days: 14
 
@@ -115,7 +126,7 @@ jobs:
     steps:
       - uses: actions/download-artifact@v4
         with:
-          name: windows-client-${{ github.sha }}
+          name: windows-client-${{ inputs.commit || github.sha }}
           path: RobotVacuum
       - name: Zip the Windows client
         run: |
